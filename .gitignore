@@ -227,3 +227,8 @@ __marimo__/
 
 # Hydra run output directory
 /outputs/
+
+# MLflow
+mlflow.db
+mlruns/
+mlartifacts/
