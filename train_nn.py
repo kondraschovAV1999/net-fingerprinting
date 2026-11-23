@@ -14,11 +14,18 @@ from pathlib import Path
 
 import hydra
 import mlflow
+import pandas as pd
 import pytorch_lightning as pl
 from omegaconf import DictConfig, OmegaConf
 from pytorch_lightning.loggers import MLFlowLogger
 
 from models.Neural import build_neural_model
+from evaluation.metrics import (
+    confusion_matrix_dataframe,
+    full_report,
+    report_to_dataframe,
+)
+from evaluation.neural import confusion_matrix_figure, evaluate_splits
 from tracking.experiment import _enable_autolog
 from utils.Lightning.LightningDataModule import SequenceDataModule
 from utils.Lightning.LightningModule import SequenceLightningModule
@@ -63,10 +70,33 @@ def main(cfg: DictConfig) -> None:
     )
 
     trainer.fit(lit, datamodule=datamodule)
-    test_metrics = trainer.test(lit, datamodule=datamodule)
+
+    rows, yt_test, yp_test = evaluate_splits(
+        config.models.name, lit.model, datamodule, config.zero_division
+    )
 
     out_dir = Path(config.base_output_folder) / "NN" / config.models.name
     out_dir.mkdir(parents=True, exist_ok=True)
+
+    pd.DataFrame(rows).to_csv(out_dir / "metrics.csv", index=False)
+    report_to_dataframe(
+        full_report(yt_test, yp_test, zero_division=config.zero_division)
+    ).to_csv(out_dir / "classification_report.csv", index=False)
+    confusion_matrix_dataframe(yt_test, yp_test).to_csv(
+        out_dir / "confusion_matrix.csv"
+    )
+
+    for row in rows:
+        mlflow.log_metrics(
+            {
+                f"{row['split']}_{k}": v
+                for k, v in row.items()
+                if k not in ("model", "split")
+            }
+        )
+    mlflow.log_figure(confusion_matrix_figure(yt_test, yp_test), "confusion_matrix.png")
+    mlflow.log_artifact(str(out_dir / "confusion_matrix.csv"))
+
     resolved = OmegaConf.to_container(cfg, resolve=True)
     if isinstance(resolved, dict):
         resolved.pop("hydra", None)
@@ -74,7 +104,7 @@ def main(cfg: DictConfig) -> None:
         "mlflow_run_id": run_id,
         "timestamp": datetime.now(timezone.utc).isoformat(),
         "config": resolved,
-        "results": test_metrics,
+        "results": rows,
     }
     (out_dir / "metadata.json").write_text(
         json.dumps(metadata, indent=2, default=str), encoding="utf-8"
