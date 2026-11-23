@@ -232,3 +232,5 @@ __marimo__/
 mlflow.db
 mlruns/
 mlartifacts/
+# MLflow transient artifact dir (experiment id "0" written to repo root)
+/0/
