@@ -14,17 +14,17 @@ datasets:
     version: 1
 
 # Which datasets to process. null = all; scalar or list accepted at runtime.
-selected_dataset_ids: 96jwzrp7fd
+selected_datasets: Qom
 
 # None or [] = all applications (no filtering).
-applications: ["Google Chrome", "Perplexity","Copilot", "Microsoft Edge", "Opera Mini", "Skype", "Telegram", "Whatsapp Messenger", "Eitaa", "Gmail", "Email" ]
-
+applications: [ "Youtube", "Spotify", "Google Drive", "Instagram", "Google Play Store",  Google Chrome", "Perplexity","Copilot", "Microsoft Edge", "Opera Mini", "Skype", "Telegram", "Whatsapp Messenger", "Eitaa", "Gmail", "Email" ]
+#"Google Chrome", "Perplexity","Copilot", "Microsoft Edge", "Opera Mini", "Skype", "Telegram", "Whatsapp Messenger", "Eitaa", "Gmail", "Email",
 download:
   base_url: "https://data.mendeley.com/public-api/datasets"
   user_agent: "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/115.0.0.0 Safari/537.36"
   archive_extensions: [ ".rar", ".zip" ]
   chunk_size: 8192
-#  max_files: 1
+  #  max_files: 1
   solid_fallback: true
   sevenzip_path: null
 

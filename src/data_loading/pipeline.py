@@ -20,20 +20,18 @@ def normalize_selection(
     selected: Any,
     datasets: list[DatasetConfig],
 ) -> list[DatasetConfig]:
-    """Resolve ``selected`` (None | str | list[str]) to registered datasets."""
+    """Resolve ``selected`` (None | str | list[str]) to registered datasets by name."""
     if selected is None:
         return list(datasets)
 
-    ids = [selected] if isinstance(selected, str) else list(selected)
-    lookup = {d.dataset_id: d for d in datasets}
+    names = [selected] if isinstance(selected, str) else list(selected)
+    lookup = {d.name: d for d in datasets}
     result: list[DatasetConfig] = []
-    for dataset_id in ids:
-        if dataset_id in lookup:
-            result.append(lookup[dataset_id])
+    for name in names:
+        if name in lookup:
+            result.append(lookup[name])
         else:
-            logger.warning(
-                "Unknown dataset_id %s (not in registry); skipping", dataset_id
-            )
+            logger.warning("Unknown dataset name %s (not in registry); skipping", name)
     return result
 
 
@@ -80,7 +78,7 @@ def _process_dataset(
 
 
 def run(config: DataLoadingConfig) -> None:
-    selected = normalize_selection(config.selected_dataset_ids, config.datasets)
+    selected = normalize_selection(config.selected_datasets, config.datasets)
     if not selected:
         logger.warning("No datasets selected; nothing to do.")
         return

@@ -12,8 +12,8 @@ from utils.schema.paths import PathsConfig
 @dataclass
 class DataLoadingConfig:
     datasets: List[DatasetConfig] = field(default_factory=list)
-    # None (all), a single dataset_id string, or a list of dataset_id strings.
-    selected_dataset_ids: Any = None
+    # None (all), a single dataset name string, or a list of dataset names.
+    selected_datasets: Any = None
     # None or [] = all applications (no filtering).
     applications: Optional[List[str]] = None
     download: DownloadConfig = field(default_factory=DownloadConfig)
