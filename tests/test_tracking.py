@@ -54,6 +54,7 @@ def test_start_logs_parameters(tmp_path):
         assert params["seed"] == "42"
         assert params["test_size"] == "0.15"
         assert params["n_folds"] == "3"
+        assert params["framework"] == "ml"
     finally:
         mlflow.end_run()
 

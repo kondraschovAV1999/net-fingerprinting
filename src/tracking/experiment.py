@@ -70,6 +70,7 @@ class ExperimentTracker:
                 "n_folds": "" if ds.n_folds is None else str(ds.n_folds),
                 "model": cfg.models.name,
                 "applications": apps,
+                "framework": "ml",
             }
         )
 

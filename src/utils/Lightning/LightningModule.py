@@ -39,7 +39,7 @@ class SequenceLightningModule(pl.LightningModule):
         acc = (preds == y).float().mean()
 
         self.log(f"{stage}_loss", loss, prog_bar=True, on_step=False, on_epoch=True)
-        self.log(f"{stage}_acc", acc, prog_bar=True, on_step=False, on_epoch=True)
+        self.log(f"{stage}_accuracy", acc, prog_bar=True, on_step=False, on_epoch=True)
         return loss
 
     def training_step(self, batch: Tuple[Tensor, Tensor], batch_idx: int) -> Tensor:

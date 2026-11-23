@@ -59,6 +59,20 @@ def main(cfg: DictConfig) -> None:
     run = mlflow.start_run(run_name=config.models.name)
     run_id = run.info.run_id
 
+    ds = config.data_splitting
+    apps = ",".join(config.applications) if config.applications else ""
+    mlflow.log_params(
+        {
+            "dataset": config.dataset,
+            "model": config.models.name,
+            "seed": str(ds.seed),
+            "test_size": str(ds.test_size),
+            "n_folds": "" if ds.n_folds is None else str(ds.n_folds),
+            "applications": apps,
+            "framework": "nn",
+        }
+    )
+
     logger_ = MLFlowLogger(tracking_uri=config.tracking_uri, run_id=run_id)
 
     accelerator, devices = resolve_accelerator(config.accelerator, config.devices)
