@@ -34,3 +34,40 @@ The actual Python modules and scripts that execute the project logic.
 * **`requirements.txt`**: A list of Python packages and versions needed to run the project.
 * **`.gitignore`**: Tells Git which files/folders to ignore (e.g., keeping large datasets in `data/` or compiled `__pycache__` out of version control).
 * **`README.md`**: The front page of the project explaining what it does, how to install dependencies, and how to run `main.py`.
+
+## Running MLflow
+
+Training logs every run to MLflow (parameters, metrics, the confusion matrix,
+and the fitted model). The backend is configured in `config/train.yaml`
+(`tracking_uri: sqlite:///mlflow.db`).
+
+```bash
+# Train the default model (random_forest)
+python train.py
+
+# Train a specific model, or override options
+python train.py models=ml/xgboost
+python train.py data_splitting.n_folds=5
+
+# Train several models in one Hydra multirun
+python train.py --multirun models=ml/random_forest,ml/xgboost,ml/lightgbm
+```
+
+View the experiment UI:
+
+```bash
+mlflow ui --backend-store-uri sqlite:///mlflow.db
+# then open http://127.0.0.1:5000
+```
+
+Notes:
+
+* MLflow 3.x no longer uses the legacy `./mlruns` file store by default; this
+  project tracks runs in the SQLite file `mlflow.db`, while model/artifact
+  files still land under `./mlruns/`.
+* Per-run outputs (`metrics.csv`, `classification_report.csv`,
+  `confusion_matrix.csv`, `metadata.json`) are written to
+  `output/ML/<model_name>/`.
+* The autolog flavor is configurable via `autolog:` in `config/train.yaml`
+  (e.g. `pytorch` for PyTorch / PyTorch Lightning models). See
+  `docs/configuration.md` for the full configuration reference.
