@@ -23,6 +23,7 @@ class NNTrainConfig:
     learning_rate: float = 1e-3
     weight_decay: float = 1e-4
     num_workers: int = 0
+    zero_division: int = 0
     accelerator: str = "gpu"
     devices: Any = "auto"
     combined_csv: str = "data/processed/combined.csv"

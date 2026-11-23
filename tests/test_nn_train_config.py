@@ -13,6 +13,7 @@ def test_defaults():
     assert cfg.learning_rate == 1e-3
     assert cfg.weight_decay == 1e-4
     assert cfg.num_workers == 0
+    assert cfg.zero_division == 0
     assert cfg.accelerator == "gpu"
     assert cfg.devices == "auto"
     assert cfg.combined_csv == "data/processed/combined.csv"
