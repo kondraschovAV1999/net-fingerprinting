@@ -1,0 +1,19 @@
+# @package _global_
+training: nn
+
+# Device.
+accelerator: gpu
+devices: auto
+autolog: pytorch
+
+# Sequence windowing.
+seq_len: 64
+stride_pct: 50
+val_size: 0.15
+
+# Training loop.
+batch_size: 32
+epochs: 20
+learning_rate: 1e-3
+weight_decay: 1e-4
+num_workers: 0

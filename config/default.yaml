@@ -1,0 +1,16 @@
+# Training entry point. training group selects ml | nn | foap.
+defaults:
+  - data_splitting: default
+  - preprocessing: default
+  - training: ml
+  - models: ml/random_forest
+  - _self_
+
+# Shared across ml / nn / foap.
+dataset: Qom
+applications: []
+max_pcaps_per_app: null
+combined_csv: data/processed/combined.csv
+base_output_folder: output
+tracking_uri: sqlite:///mlflow.db
+zero_division: 0
