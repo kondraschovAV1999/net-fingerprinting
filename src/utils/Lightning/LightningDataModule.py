@@ -11,9 +11,7 @@ import torch
 from sklearn.preprocessing import LabelEncoder
 from torch.utils.data import DataLoader, Dataset
 
-from data_splitting.filter import filter_applications
 from data_splitting.split import split_by_pcap
-from preprocessing.feature_extraction import make_extractor, prepare_packet_dataframe
 from utils.schema.nn_train import NNTrainConfig
 
 logger = logging.getLogger(__name__)
@@ -36,10 +34,11 @@ class SequenceDataset(Dataset):
 class SequenceDataModule(pl.LightningDataModule):
     """Builds sliding windows of per-flow features and serves DataLoaders."""
 
-    def __init__(self, config: NNTrainConfig) -> None:
+    def __init__(self, config: NNTrainConfig, flow_data) -> None:
         super().__init__()
         self._validate(config)
         self.config = config
+        self.flow_data = flow_data
         self.in_features: int | None = None
         self.num_classes: int | None = None
         self.classes: list[str] = []
@@ -71,20 +70,8 @@ class SequenceDataModule(pl.LightningDataModule):
             return
         cfg = self.config
 
-        pkt_df = pd.read_csv(cfg.combined_csv)
-        pkt_df = filter_applications(pkt_df, cfg.applications)
-        pkt_df = prepare_packet_dataframe(pkt_df)
-
-        flow_start = pkt_df.groupby("flow_id")["time"].min()
-
-        extractor = make_extractor(
-            feature_config=cfg.preprocessing.feature_config,
-            rate_interval=cfg.preprocessing.rate_interval,
-            interactive_bins=cfg.preprocessing.interactive_bins,
-        )
-        X = extractor.transform(pkt_df)
-        flow_meta = extractor.flow_meta.copy()
-        flow_meta["flow_start"] = flow_start
+        X = self.flow_data.X
+        flow_meta = self.flow_data.flow_meta.copy()
 
         # Drop pcaps with mixed applications (should not occur).
         mixed = (
@@ -132,21 +119,23 @@ class SequenceDataModule(pl.LightningDataModule):
                 logger.warning(
                     "%s split has %d windows (fewer than batch_size %d); "
                     "early stopping may be noisy",
-                    name, len(ds), self.config.batch_size,
+                    name,
+                    len(ds),
+                    self.config.batch_size,
                 )
         self._prepared = True
 
-    def _build_dataset(
-        self, X_np, fsrc, app, fstart, indices
-    ) -> SequenceDataset:
+    def _build_dataset(self, X_np, fsrc, app, fstart, indices) -> SequenceDataset:
         seq_len = self.config.seq_len
         stride = max(1, round(seq_len * self.config.stride_pct / 100))
-        sub = pd.DataFrame({
-            "fsrc": fsrc[indices],
-            "app": app[indices],
-            "fstart": fstart[indices],
-            "pos": indices,
-        })
+        sub = pd.DataFrame(
+            {
+                "fsrc": fsrc[indices],
+                "app": app[indices],
+                "fstart": fstart[indices],
+                "pos": indices,
+            }
+        )
         windows: list[np.ndarray] = []
         labels: list[str] = []
         for _, group in sub.groupby("fsrc", sort=False):
@@ -156,11 +145,13 @@ class SequenceDataModule(pl.LightningDataModule):
             if n < seq_len:
                 logger.warning(
                     "pcap %s has %d flows (< seq_len %d); skipping",
-                    group["fsrc"].iloc[0], n, seq_len,
+                    group["fsrc"].iloc[0],
+                    n,
+                    seq_len,
                 )
                 continue
             for start in range(0, n - seq_len + 1, stride):
-                windows.append(X_np[pos[start:start + seq_len]])
+                windows.append(X_np[pos[start : start + seq_len]])
                 labels.append(group["app"].iloc[0])
         if not windows:
             raise ValueError(
