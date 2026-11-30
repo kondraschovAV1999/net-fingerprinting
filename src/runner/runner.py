@@ -1,210 +1,115 @@
-"""Generic training-run orchestrator."""
+"""Abstract runner + shared MLflow/logging helpers."""
 
 from __future__ import annotations
 
+import functools
+import json
 import logging
+from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
 
-import numpy as np
+import mlflow
 import pandas as pd
-from sklearn.preprocessing import LabelEncoder
+from matplotlib.figure import Figure
+from sklearn.metrics import confusion_matrix
 
-from data_splitting.filter import cap_pcaps_per_app, filter_applications
-from data_splitting.split import cross_validate_by_pcap, split_by_pcap
 from evaluation.metrics import (
-    compute_metrics,
     confusion_matrix_dataframe,
     full_report,
     report_to_dataframe,
 )
-from models.classical.classifiers import build_classifier
-from preprocessing.feature_extraction import make_extractor, prepare_packet_dataframe
-from tracking.experiment import ExperimentTracker
-from utils.schema.train import TrainConfig
+from tracking.experiment import _enable_autolog
 
 logger = logging.getLogger(__name__)
 
-MODEL_TYPE = "ML"
-
 
 @dataclass
-class LoadedData:
-    X: pd.DataFrame
-    y: pd.Series
-    flow_meta: pd.DataFrame
-    le: LabelEncoder
-    y_enc: np.ndarray
+class RunResult:
+    metrics: pd.DataFrame
+    y_true: list
+    y_pred: list
 
 
-class Runner:
-    """Orchestrate load_data -> split -> train_model -> evaluate_model."""
+def mlflow_run(method):
+    """Wrap a runner's ``run`` with the MLflow lifecycle + shared logging."""
 
-    def __init__(self, config: TrainConfig) -> None:
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        cfg = self.config
+        mlflow.set_tracking_uri(cfg.tracking_uri)
+        _enable_autolog(cfg.autolog)
+        mlflow.start_run(run_name=self.model_name)
+        try:
+            result = method(self, *args, **kwargs)
+            self._log_standard_params()
+            self._log_confusion_matrix(result.y_true, result.y_pred)
+            self._write_metadata(result)
+            return result
+        finally:
+            mlflow.end_run()
+
+    return wrapper
+
+
+class Runner(ABC):
+    MODEL_TYPE = "ML"
+    FRAMEWORK = "ml"
+
+    def __init__(self, config, model_factory) -> None:
         self.config = config
+        self.model_factory = model_factory
 
     @property
     def model_name(self) -> str:
         return self.config.models.name
 
     def output_dir(self) -> Path:
-        return Path(self.config.base_output_folder) / MODEL_TYPE / self.model_name
+        return Path(self.config.base_output_folder) / self.MODEL_TYPE / self.model_name
 
-    def load_data(self) -> LoadedData:
-        cfg = self.config
-        pkt_df = pd.read_csv(cfg.combined_csv)
-        pkt_df = filter_applications(pkt_df, cfg.applications)
-        pkt_df = cap_pcaps_per_app(pkt_df, cfg.max_pcaps_per_app)
-        pkt_df = prepare_packet_dataframe(pkt_df)
+    @abstractmethod
+    def run(self, data) -> RunResult:
+        """Train + evaluate on provided data; return metrics + pooled labels."""
 
-        prep = cfg.preprocessing
-        extractor = make_extractor(
-            feature_config=prep.feature_config,
-            rate_interval=prep.rate_interval,
-            interactive_bins=prep.interactive_bins,
-        )
-        X = extractor.transform(pkt_df)
-        flow_meta = extractor.flow_meta
-        y = flow_meta["application"]
-
-        le = LabelEncoder()
-        y_enc = le.fit_transform(y.to_numpy())
-
-        logger.info(
-            "Loaded %d flows, %d features, %d applications",
-            len(X),
-            X.shape[1],
-            le.classes_.size,
-        )
-        return LoadedData(X=X, y=y, flow_meta=flow_meta, le=le, y_enc=y_enc)
-
-    def train_model(
-        self,
-        model_name: str,
-        params: dict[str, Any],
-        X_train: pd.DataFrame,
-        y_train: Any,
-    ):
-        clf = build_classifier(model_name, params)
-        clf.fit(X_train, y_train)
-        return clf
-
-    def _predict(self, model, X: pd.DataFrame, le: LabelEncoder) -> np.ndarray:
-        return le.inverse_transform(model.predict(X))
-
-    def evaluate_model(
-        self,
-        model,
-        X: pd.DataFrame,
-        y: pd.Series,
-        le: LabelEncoder,
-        indices: np.ndarray,
-    ) -> dict[str, float]:
-        pred = self._predict(model, X.iloc[indices], le)
-        return compute_metrics(
-            y.iloc[indices], pred, zero_division=self.config.zero_division
-        )
-
-    def run(self, resolved_cfg: dict[str, Any] | None = None) -> pd.DataFrame:
-        data = self.load_data()
+    def _log_standard_params(self) -> None:
         cfg = self.config
         ds = cfg.data_splitting
-        out_dir = self.output_dir()
-        out_dir.mkdir(parents=True, exist_ok=True)
-
-        tracker = ExperimentTracker(cfg, out_dir)
-        tracker.start()
-
-        if ds.n_folds is not None:
-            folds = cross_validate_by_pcap(
-                data.flow_meta, ds.n_folds, ds.dataset_scope, ds.seed
-            )
-            rows, y_true, y_pred = self._run_cv(data, folds, tracker)
-        else:
-            train_idx, test_idx = split_by_pcap(
-                data.flow_meta, ds.test_size, ds.dataset_scope
-            )
-            rows, y_true, y_pred = self._run_holdout(data, train_idx, test_idx, tracker)
-
-        self._save_reports(y_true, y_pred, out_dir)
-        tracker.log_confusion_matrix(y_true, y_pred)
-
-        out = pd.DataFrame(rows)
-        out.to_csv(out_dir / "metrics.csv", index=False)
-
-        metadata_cfg = resolved_cfg if resolved_cfg is not None else asdict(cfg)
-        tracker.finish(metadata_cfg, rows)
-        logger.info("Run complete; metrics -> %s", out_dir / "metrics.csv")
-        return out
-
-    def _run_holdout(self, data, train_idx, test_idx, tracker):
-        cfg = self.config
-        clf = self.train_model(
-            self.model_name,
-            cfg.models.params,
-            data.X.iloc[train_idx],
-            data.y_enc[train_idx],
-        )
-        m_train = self.evaluate_model(clf, data.X, data.y, data.le, train_idx)
-        m_test = self.evaluate_model(clf, data.X, data.y, data.le, test_idx)
-        pred_test = self._predict(clf, data.X.iloc[test_idx], data.le)
-
-        tracker.log_metrics({f"train_{k}": v for k, v in m_train.items()})
-        tracker.log_metrics({f"test_{k}": v for k, v in m_test.items()})
-
-        rows = [
-            {"model": self.model_name, "split": "train", **m_train},
-            {"model": self.model_name, "split": "test", **m_test},
-        ]
-        return rows, data.y.iloc[test_idx].to_numpy(), np.asarray(pred_test)
-
-    def _run_cv(self, data, folds, tracker):
-        cfg = self.config
-        per_fold: list[dict] = []
-        rows: list[dict] = []
-        y_true_pool: list[np.ndarray] = []
-        y_pred_pool: list[np.ndarray] = []
-
-        for fold, (train_idx, test_idx) in enumerate(folds):
-            clf = self.train_model(
-                self.model_name,
-                cfg.models.params,
-                data.X.iloc[train_idx],
-                data.y_enc[train_idx],
-            )
-            m = self.evaluate_model(clf, data.X, data.y, data.le, test_idx)
-            pred = self._predict(clf, data.X.iloc[test_idx], data.le)
-
-            per_fold.append(m)
-            rows.append({"model": self.model_name, "fold": fold, **m})
-            tracker.log_metrics({f"fold_{fold}_{k}": v for k, v in m.items()})
-            y_true_pool.append(data.y.iloc[test_idx].to_numpy())
-            y_pred_pool.append(np.asarray(pred))
-
-        agg = pd.DataFrame(per_fold)
-        means = agg.mean()
-        stds = agg.std()
-        rows.append(
+        apps = ",".join(cfg.applications) if cfg.applications else ""
+        mlflow.log_params(
             {
+                "dataset": cfg.dataset,
                 "model": self.model_name,
-                "fold": "mean",
-                **{k: float(means[k]) for k in means.index},
+                "seed": str(ds.seed),
+                "test_size": str(ds.test_size),
+                "n_folds": "" if ds.n_folds is None else str(ds.n_folds),
+                "applications": apps,
+                "framework": self.FRAMEWORK,
             }
         )
-        rows.append(
-            {
-                "model": self.model_name,
-                "fold": "std",
-                **{k: float(stds[k]) for k in stds.index},
-            }
-        )
-        tracker.log_metrics({f"mean_{k}": float(means[k]) for k in means.index})
-        tracker.log_metrics({f"std_{k}": float(stds[k]) for k in stds.index})
 
-        y_true = np.concatenate(y_true_pool)
-        y_pred = np.concatenate(y_pred_pool)
-        return rows, y_true, y_pred
+    def _log_confusion_matrix(self, y_true, y_pred) -> None:
+        labels = sorted(set(y_true))
+        cm = confusion_matrix(y_true, y_pred, labels=labels)
+        mlflow.log_figure(self._cm_figure(cm, labels), "confusion_matrix.png")
+        csv_path = self.output_dir() / "confusion_matrix.csv"
+        if csv_path.exists():
+            mlflow.log_artifact(str(csv_path))
+
+    @staticmethod
+    def _cm_figure(cm, labels) -> Figure:
+        fig = Figure(figsize=(6, 5))
+        ax = fig.add_subplot(111)
+        im = ax.imshow(cm, cmap="Blues")
+        fig.colorbar(im, ax=ax)
+        ax.set_xticks(range(len(labels)))
+        ax.set_xticklabels(labels, rotation=45)
+        ax.set_yticks(range(len(labels)))
+        ax.set_yticklabels(labels)
+        ax.set_xlabel("Predicted")
+        ax.set_ylabel("True")
+        ax.set_title("Confusion matrix")
+        return fig
 
     def _save_reports(self, y_true, y_pred, out_dir: Path) -> None:
         report_to_dataframe(
@@ -213,3 +118,18 @@ class Runner:
         confusion_matrix_dataframe(y_true, y_pred).to_csv(
             out_dir / "confusion_matrix.csv"
         )
+
+    def _write_metadata(self, result: RunResult) -> None:
+        out_dir = self.output_dir()
+        out_dir.mkdir(parents=True, exist_ok=True)
+        active = mlflow.active_run()
+        metadata = {
+            "mlflow_run_id": active.info.run_id if active else None,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "config": asdict(self.config),
+            "results": result.metrics.to_dict(orient="records"),
+        }
+        (out_dir / "metadata.json").write_text(
+            json.dumps(metadata, indent=2, default=str), encoding="utf-8"
+        )
+        logger.info("Wrote metadata -> %s", out_dir / "metadata.json")
