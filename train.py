@@ -1,12 +1,7 @@
-"""Train and evaluate a classical model on extracted flow features.
+"""Train and evaluate a model (ml | nn | foap) on extracted flow features.
 
-Usage: ``python train.py`` (composes ``config/train.yaml``) or override any
-field, e.g. ``python train.py models=ml/xgboost`` or
-``python train.py data_splitting.n_folds=5``.
-
-Run multiple models with Hydra multirun:
-
-    python train.py --multirun models=ml/random_forest,ml/xgboost,ml/lightgbm
+Usage: ``python train.py`` (composes ``config/default.yaml``) or override, e.g.
+``python train.py models=ml/xgboost``, ``python train.py training=nn models=nn/gru``.
 """
 
 from __future__ import annotations
@@ -16,24 +11,31 @@ import logging
 import hydra
 from omegaconf import DictConfig, OmegaConf
 
-from runner.runner import Runner
+from data.loaders import load_flow_data
+from runner.factory import make_model_factory, make_runner
+from utils.schema.nn_train import NNTrainConfig
 from utils.schema.train import TrainConfig
 
 logger = logging.getLogger(__name__)
 
 
-@hydra.main(version_base=None, config_path="config", config_name="train")
+def _build_config(cfg: DictConfig):
+    training = cfg.training
+    schema = OmegaConf.structured(NNTrainConfig if training == "nn" else TrainConfig)
+    user_cfg = OmegaConf.create(
+        {k: v for k, v in cfg.items() if k not in ("hydra", "training")}
+    )
+    return training, OmegaConf.to_object(OmegaConf.merge(schema, user_cfg))
+
+
+@hydra.main(version_base=None, config_path="config", config_name="default")
 def main(cfg: DictConfig) -> None:
-    schema = OmegaConf.structured(TrainConfig)
-    user_cfg = OmegaConf.create({k: v for k, v in cfg.items() if k != "hydra"})
-    config = OmegaConf.to_object(OmegaConf.merge(schema, user_cfg))
-
-    resolved = OmegaConf.to_container(cfg, resolve=True)
-    if isinstance(resolved, dict):
-        resolved.pop("hydra", None)
-
-    metrics = Runner(config).run(resolved_cfg=resolved)
-    logger.info("Metrics:\n%s", metrics.to_string(index=False))
+    training, config = _build_config(cfg)
+    data = load_flow_data(config)
+    model_factory = make_model_factory(training, config, data)
+    runner = make_runner(training, config, model_factory)
+    result = runner.run(data)
+    logger.info("Metrics:\n%s", result.metrics.to_string(index=False))
 
 
 if __name__ == "__main__":
