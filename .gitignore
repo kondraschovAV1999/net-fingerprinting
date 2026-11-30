@@ -241,3 +241,6 @@ mlruns/
 mlartifacts/
 # MLflow transient artifact dir (experiment id "0" written to repo root)
 /0/
+
+# Lightning checkpoints
+checkpoints/

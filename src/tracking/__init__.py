@@ -1,3 +1,3 @@
-from tracking.experiment import ExperimentTracker
+from tracking.experiment import AUTOLOG_FLAVORS, _enable_autolog
 
-__all__ = ["ExperimentTracker"]
+__all__ = ["AUTOLOG_FLAVORS", "_enable_autolog"]

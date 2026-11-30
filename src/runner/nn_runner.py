@@ -37,6 +37,7 @@ class NNRunner(Runner):
             max_epochs=cfg.epochs,
             logger=False,
             enable_progress_bar=False,
+            enable_checkpointing=False,
         )
         trainer.fit(lit, datamodule=dm)
 
