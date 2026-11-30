@@ -1,55 +1,74 @@
 # net-fingerprinting
-## Group project for COSC 760
-**`config/`** (Hydra Configurations)
-Stores declarative `.yaml` files to manage project parameters dynamically via Hydra.
 
-* **`models/`**: Hyperparameters, architecture definitions, and tuning ranges for machine learning / DNN models.
-* **`data_loading/`**: Paths, batch sizes, download urls.
-* **`data_spliting/`**: Strategies and parameters for train/validation/test splits, k-fold cross-validation, or stratification.
-* **`evaluation/`**: Definitions for which metrics to calculate, logging preferences.
-* **`visualization/`**: Plotting parameters, styling preferences, and export formats for graphs.
-* **`default.yaml`**: The primary Hydra entry point that ties all the sub-configs together into a single global configuration object.
+Group project for COSC 760 — network traffic fingerprinting.
 
-**`data/`** (Data Storage)
-Organized progressively so raw data is never mutated.
+## `config/` (Hydra configurations)
 
-* **`raw/`**: The original, immutable data dump. This should be treated as read-only.
-* **`interim/`**: Intermediate data that has been partially cleaned or transformed, useful for debugging the pipeline.
-* **`processed/`**: The final, canonical datasets used directly for model training.
+Declarative `.yaml` files managed dynamically via [Hydra](https://hydra.cc).
 
-**`src/`** (Source Code)
-The actual Python modules and scripts that execute the project logic.
+- **`default.yaml`**: shared training entry point (dataset, applications,
+  tracking, output paths). Composes the groups below.
+- **`training/`**: per-type training config — `ml.yaml`, `nn.yaml`, `foap.yaml`
+  (device, autolog, training loop).
+- **`models/`**: model selection — `ml/` (classical: random_forest,
+  decision_tree, linear, knn, svm, xgboost, lightgbm), `nn/` (cnn1d, lstm, gru,
+  cnn_lstm), `foap/` (open-world).
+- **`data_splitting/`**: train/val/test splits, k-fold cross-validation,
+  stratification.
+- **`preprocessing/`**: flow-feature extraction presets (`foap`, `basic`,
+  `statistical`).
+- **`data_loading/`**: paths, batch/download settings for raw PCAPs.
 
-* **`notebooks/`**: Jupyter notebooks for exploratory data analysis (EDA), prototyping, and interactive experimentation.
-* **`models/`**: Code defining the model classes, training loops, and inference/prediction functions.
-* **`preprocessing/`**: Scripts that clean, encode, and feature-engineer data from the `raw` to the `processed` state.
-* **`postprocessing/`**: Logic applied after the model makes predictions, such as formatting outputs, thresholding probabilities, or ensembling.
-* **`evaluation/`**: Functions that score model performance against ground truth and generate reports.
-* **`visualization/`**: Code to generate charts, feature importance plots, or prediction overlays.
-* **`utils/`**: Shared helper functions, custom loggers, decorators, or small tools used across multiple modules.
+## `data/` (data storage)
 
-**Root Files**
+Progressive layout so raw data is never mutated:
 
-* **`main.py`**: The execution entry point for the pipeline (typically wrapped with `@hydra.main`), which orchestrates the config loading and runs the data/training pipeline.
-* **`requirements.txt`**: A list of Python packages and versions needed to run the project.
-* **`.gitignore`**: Tells Git which files/folders to ignore (e.g., keeping large datasets in `data/` or compiled `__pycache__` out of version control).
-* **`README.md`**: The front page of the project explaining what it does, how to install dependencies, and how to run `main.py`.
+- **`raw/`** — original, immutable data dump (read-only).
+- **`interim/`** — partially cleaned/transformed data.
+- **`processed/`** — canonical `combined.csv` used for training.
+
+## `src/` (source code)
+
+- **`runner/`** — strategy runners: base `Runner` + `MLRunner`, `NNRunner`,
+  `FOAPRunner` (train/evaluate/log via the `@mlflow_run` decorator).
+- **`data/`** — `FlowData` + `load_flow_data` (shared flow-feature loading).
+- **`models/`** — `classical/` (sklearn classifiers), `Neural/` (PyTorch
+  sequence models), `foap.py` (open-world).
+- **`preprocessing/`** — `FlowFeatureExtractor` (flow-level features).
+- **`data_splitting/`** — pcap-level `split_by_pcap`, `cross_validate_by_pcap`,
+  filtering.
+- **`evaluation/`** — `compute_metrics` (accuracy/macro-F1/weighted-F1),
+  reports, confusion matrix; `neural.py` (Lightning prediction collection).
+- **`tracking/`** — MLflow autolog helpers (`_enable_autolog`).
+- **`utils/`** — config schemas (`schema/`), `Lightning/` module + data module.
+- **`notebooks/`** — exploratory notebooks.
+
+## Root files
+
+- **`train.py`** — training entry point (dispatches `training=ml|nn|foap`).
+- **`main.py`** — data-loading entry point (downloads + parses PCAPs).
+- **`pyproject.toml`** — project metadata + dependencies.
 
 ## Running MLflow
 
-Training logs every run to MLflow (parameters, metrics, the confusion matrix,
-and the fitted model). The backend is configured in `config/train.yaml`
+Every training run is logged to MLflow (parameters, metrics, confusion matrix,
+the fitted model). The backend is configured in `config/default.yaml`
 (`tracking_uri: sqlite:///mlflow.db`).
 
 ```bash
-# Train the default model (random_forest)
-python train.py
-
-# Train a specific model, or override options
+# Classical ML (default training type)
+python train.py                              # random_forest
 python train.py models=ml/xgboost
-python train.py data_splitting.n_folds=5
+python train.py data_splitting.n_folds=5     # force cross-validation
 
-# Train several models in one Hydra multirun
+# Neural (Lightning)
+python train.py training=nn models=nn/gru
+python train.py training=nn models=nn/cnn1d epochs=100 accelerator=cpu
+
+# FOAP (open-world, closed-world eval)
+python train.py training=foap models=foap/default
+
+# Several models in one Hydra multirun
 python train.py --multirun models=ml/random_forest,ml/xgboost,ml/lightgbm
 ```
 
@@ -62,12 +81,13 @@ mlflow ui --backend-store-uri sqlite:///mlflow.db
 
 Notes:
 
-* MLflow 3.x no longer uses the legacy `./mlruns` file store by default; this
+- MLflow 3.x no longer uses the legacy `./mlruns` file store by default; this
   project tracks runs in the SQLite file `mlflow.db`, while model/artifact
   files still land under `./mlruns/`.
-* Per-run outputs (`metrics.csv`, `classification_report.csv`,
+- Per-run outputs (`metrics.csv`, `classification_report.csv`,
   `confusion_matrix.csv`, `metadata.json`) are written to
-  `output/ML/<model_name>/`.
-* The autolog flavor is configurable via `autolog:` in `config/train.yaml`
-  (e.g. `pytorch` for PyTorch / PyTorch Lightning models). See
-  `docs/configuration.md` for the full configuration reference.
+  `output/<ML|NN|FOAP>/<model_name>/`.
+- Runs are comparable across types: every run logs `framework` (`ml`/`nn`/
+  `foap`), `dataset`, `model`, and the metrics `accuracy`/`macro_f1`/
+  `weighted_f1`. The autolog flavor is set per training type in
+  `config/training/*.yaml`. See `docs/configuration.md` for the full reference.
