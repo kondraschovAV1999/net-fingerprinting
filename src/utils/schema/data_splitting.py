@@ -1,6 +1,6 @@
 """Config dataclass for the data-splitting stage."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional
 
 
@@ -10,3 +10,12 @@ class DataSplittingConfig:
     n_folds: Optional[int] = None
     seed: int = 42
     dataset_scope: str = "combined"
+    loo_groups: dict[str, list[str]] = field(
+        default_factory=lambda: {
+            "Qom": ["Qom"],
+            "Tehran": ["Tehran_1", "Tehran_2"],
+            "Iraq": ["Iraq"],
+        }
+    )
+    train_datasets: Optional[list[str]] = None
+    test_datasets: Optional[list[str]] = None
