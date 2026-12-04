@@ -13,6 +13,7 @@ from omegaconf import DictConfig, OmegaConf
 
 from data.loaders import load_flow_data
 from runner.factory import make_model_factory, make_runner
+from runner.runner import extract_objective
 from utils.schema.nn_train import NNTrainConfig
 from utils.schema.train import TrainConfig
 
@@ -29,13 +30,15 @@ def _build_config(cfg: DictConfig):
 
 
 @hydra.main(version_base=None, config_path="config", config_name="default")
-def main(cfg: DictConfig) -> None:
+def main(cfg: DictConfig) -> float:
     training, config = _build_config(cfg)
     data = load_flow_data(config)
     model_factory = make_model_factory(training, config, data)
     runner = make_runner(training, config, model_factory)
     result = runner.run(data)
+    value = extract_objective(result, config.objective)
     logger.info("Metrics:\n%s", result.metrics.to_string(index=False))
+    return value
 
 
 if __name__ == "__main__":
