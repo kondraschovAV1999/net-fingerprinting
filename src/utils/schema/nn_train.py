@@ -30,3 +30,4 @@ class NNTrainConfig:
     base_output_folder: str = "output"
     tracking_uri: str = "sqlite:///mlflow.db"
     autolog: str = "pytorch"
+    objective: str = "macro_f1"

@@ -19,3 +19,7 @@ def test_model_spec_params_defaults_to_empty_dict():
     from utils.schema.models import ModelSpec
 
     assert ModelSpec(name="knn").params == {}
+
+
+def test_train_config_objective_default():
+    assert TrainConfig().objective == "macro_f1"

@@ -21,3 +21,9 @@ def test_defaults():
     assert cfg.tracking_uri == "sqlite:///mlflow.db"
     assert cfg.autolog == "pytorch"
     assert cfg.applications is None
+
+
+def test_nn_train_config_objective_default():
+    from utils.schema.nn_train import NNTrainConfig
+
+    assert NNTrainConfig().objective == "macro_f1"
