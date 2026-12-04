@@ -118,11 +118,11 @@ class Runner(ABC):
 
     def _log_standard_params(self) -> None:
         cfg = self.config
-        apps = ",".join(cfg.applications) if cfg.applications else ""
         mlflow.log_params(_flatten_config(cfg))
-        mlflow.log_params({"framework": self.FRAMEWORK, "applications": apps})
+        mlflow.log_params({"framework": self.FRAMEWORK})
         mlflow.set_tags({"dataset": cfg.dataset, "framework": self.FRAMEWORK})
-        mlflow.log_dict(asdict(cfg), "config.json")
+        cfg_json = json.loads(json.dumps(asdict(cfg), default=str))
+        mlflow.log_dict(cfg_json, "config.json")
 
     def _log_confusion_matrix(self, y_true, y_pred) -> None:
         labels = sorted(set(y_true))
