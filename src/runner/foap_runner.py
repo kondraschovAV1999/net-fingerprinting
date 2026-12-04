@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 import numpy as np
 import pandas as pd
 
@@ -11,6 +13,8 @@ from evaluation.metrics import compute_metrics
 from runner.runner import RunResult, Runner, mlflow_run
 
 import mlflow
+
+logger = logging.getLogger(__name__)
 
 
 class FOAPRunner(Runner):
@@ -50,16 +54,55 @@ class FOAPRunner(Runner):
         return model
 
     def _predict(self, model, X, t, trace):
-        idx = model.predict_scores(X, t, trace).argmax(axis=1)
-        return model.apps_[idx]
+        scores = model.predict_scores(X, t, trace, filtering=self.config.filtering)
+        best = scores.argmax(axis=1)
+        labels = model.apps_[best].astype(object)
+        labels[scores.max(axis=1) == 0] = "unknown"
+        return labels
+
+    @staticmethod
+    def _log_patterns(model, prefix: str = "") -> dict[str, int]:
+        """Log per-app flow-pattern counts to MLflow (over-segmentation check)."""
+        tag = f"{prefix}_" if prefix else ""
+        metrics = {
+            f"{tag}n_patterns_{str(app).replace(' ', '_')}": int(
+                model.models_[app]["n_patterns"]
+            )
+            for app in model.apps_
+        }
+        mlflow.log_metrics(metrics)
+        logger.info("FOAP patterns (%s): %s", prefix or "model", metrics)
+        return metrics
+
+    @staticmethod
+    def _per_app_accuracy(y_true, y_pred) -> dict[str, float]:
+        """Per-app recall — flags which app(s) a fold's model gets wrong."""
+        out = {}
+        for label in sorted(set(y_true)):
+            mask = y_true == label
+            if mask.any():
+                out[f"acc_{str(label).replace(' ', '_')}"] = float(
+                    (np.asarray(y_pred)[mask] == label).mean()
+                )
+        return out
 
     def _evaluate(self, model, data, y, t, trace, indices):
         pred = self._predict(
             model, data.X.iloc[indices].to_numpy(), t[indices], trace[indices]
         )
-        return compute_metrics(
+        metrics = compute_metrics(
             y[indices], pred, zero_division=self.config.zero_division
         )
+        metrics["rejection_rate"] = float((pred == "unknown").mean())
+        return metrics
+
+    def _log_test_composition(self, data, indices, fold: int) -> None:
+        """Log true label of each test pcap — isolates a bad/mislabeled pcap."""
+        meta = data.flow_meta.iloc[indices]
+        per_pcap = meta.groupby("file_source")["application"].agg(
+            lambda s: ",".join(sorted(set(s)))
+        )
+        logger.info("fold %d test pcaps: %s", fold, per_pcap.to_dict())
 
     def _run_holdout(self, data, y, t, trace, train_idx, test_idx):
         model = self._fit(
@@ -68,6 +111,7 @@ class FOAPRunner(Runner):
             t[train_idx],
             trace[train_idx],
         )
+        self._log_patterns(model)
         m_train = self._evaluate(model, data, y, t, trace, train_idx)
         m_test = self._evaluate(model, data, y, t, trace, test_idx)
         pred_test = self._predict(
@@ -93,6 +137,7 @@ class FOAPRunner(Runner):
                 t[train_idx],
                 trace[train_idx],
             )
+            self._log_patterns(model, prefix=f"fold_{fold}")
             m = self._evaluate(model, data, y, t, trace, test_idx)
             pred = self._predict(
                 model, data.X.iloc[test_idx].to_numpy(), t[test_idx], trace[test_idx]
@@ -100,6 +145,10 @@ class FOAPRunner(Runner):
             per_fold.append(m)
             rows.append({"model": self.model_name, "fold": fold, **m})
             mlflow.log_metrics({f"fold_{fold}_{k}": v for k, v in m.items()})
+            acc_by_app = self._per_app_accuracy(y[test_idx], pred)
+            mlflow.log_metrics({f"fold_{fold}_{k}": v for k, v in acc_by_app.items()})
+            logger.info("fold %d per-app accuracy: %s", fold, acc_by_app)
+            self._log_test_composition(data, test_idx, fold)
             y_true_pool.append(y[test_idx])
             y_pred_pool.append(pred)
         agg = pd.DataFrame(per_fold)
