@@ -17,7 +17,7 @@ datasets:
 selected_datasets: Qom
 
 # None or [] = all applications (no filtering).
-applications: [ "Youtube", "Spotify", "Google Drive", "Instagram", "Google Play Store",  Google Chrome", "Perplexity","Copilot", "Microsoft Edge", "Opera Mini", "Skype", "Telegram", "Whatsapp Messenger", "Eitaa", "Gmail", "Email" ]
+applications: [ "Youtube", "Spotify", "Google Drive", "Instagram", "Google Play Store",  "Google Chrome", "Perplexity","Copilot", "Microsoft Edge", "Opera Mini", "Skype", "Telegram", "Whatsapp Messenger", "Eitaa", "Gmail", "Email" ]
 #"Google Chrome", "Perplexity","Copilot", "Microsoft Edge", "Opera Mini", "Skype", "Telegram", "Whatsapp Messenger", "Eitaa", "Gmail", "Email",
 download:
   base_url: "https://data.mendeley.com/public-api/datasets"

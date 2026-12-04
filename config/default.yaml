@@ -2,14 +2,14 @@
 defaults:
   - data_splitting: default
   - preprocessing: default
-  - training: ml
-  - models: ml/random_forest
+  - training: foap
+  - models: foap/default
   - _self_
 
 # Shared across ml / nn / foap.
 dataset: Qom
-applications: []
-max_pcaps_per_app: null
+applications: [ "Gmail", "Google Drive", "Telegram", "Copilot"]
+#max_pcaps_per_app: null
 combined_csv: data/processed/combined.csv
 base_output_folder: output
 tracking_uri: sqlite:///mlflow.db
