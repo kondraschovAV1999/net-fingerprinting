@@ -14,4 +14,5 @@ applications: [ "Gmail", "Google Drive", "Telegram", "Copilot"]
 combined_csv: data/processed/combined.csv
 base_output_folder: output
 tracking_uri: sqlite:///mlflow.db
+experiment_name: net-fingerprinting
 zero_division: 0

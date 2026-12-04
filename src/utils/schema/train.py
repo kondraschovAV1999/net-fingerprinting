@@ -20,5 +20,6 @@ class TrainConfig:
     combined_csv: str = "data/processed/combined.csv"
     base_output_folder: str = "output"
     tracking_uri: str = "sqlite:///mlflow.db"
+    experiment_name: str = "net-fingerprinting"
     autolog: str = "sklearn"
     objective: str = "macro_f1"
