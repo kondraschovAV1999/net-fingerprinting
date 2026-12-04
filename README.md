@@ -72,6 +72,38 @@ python train.py training=foap models=foap/default
 python train.py --multirun models=ml/random_forest,ml/xgboost,ml/lightgbm
 ```
 
+## Hyperparameter tuning (Optuna)
+
+`train.py` supports hyperparameter search through the
+[`hydra-optuna-sweeper`](https://hydra.cc/docs/1.3/plugins/optuna_sweeper/)
+plugin. Search spaces are declarative configs in `config/hyperparams/`
+(`foap`, `random_forest`, `xgboost`, `lightgbm`, `svm`, `knn`,
+`decision_tree`, `logistic`, `nn`). The objective is `macro_f1` (maximized),
+configurable via `objective=<metric>`.
+
+```bash
+# FOAP (default.yaml already selects training=foap)
+python train.py --multirun hydra/sweeper=optuna hyperparams=foap
+
+# Random forest
+python train.py --multirun training=ml models=ml/random_forest \
+  hydra/sweeper=optuna hyperparams=random_forest
+
+# Neural (tunes learning_rate / batch_size / weight_decay / dropout)
+python train.py --multirun training=nn models=nn/gru \
+  hydra/sweeper=optuna hyperparams=nn
+
+# Override trial budget / parallelism
+python train.py --multirun hydra/sweeper=optuna hyperparams=foap \
+  hydra.sweeper.n_trials=100 hydra.sweeper.n_jobs=2
+```
+
+Best params and best value are written to
+`outputs/<date>/<time>/optimization_results.yaml`. Every trial is a normal
+MLflow run (parameters, metrics, artifacts). Swept keys must already exist in
+the model config under `config/models/`; extend the relevant YAML before
+adding new search dimensions.
+
 View the experiment UI:
 
 ```bash
