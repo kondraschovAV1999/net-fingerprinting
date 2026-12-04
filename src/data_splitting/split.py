@@ -14,7 +14,7 @@ logger = logging.getLogger(__name__)
 def split_by_dataset(
     flow_meta: pd.DataFrame,
     train_datasets: Optional[list[str]],
-    test_datasets: list[str],
+    test_datasets: Optional[list[str]],
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return ``(train_idx, test_idx)`` by ``dataset_name`` membership.
 
@@ -24,12 +24,17 @@ def split_by_dataset(
     """
     if "dataset_name" not in flow_meta.columns:
         raise ValueError("split_by_dataset requires a 'dataset_name' column")
-    if not test_datasets:
-        raise ValueError("test_datasets must be a non-empty list")
-
-    test_mask = flow_meta["dataset_name"].isin(test_datasets).to_numpy()
+    dataset = flow_meta["dataset_name"]
+    if not test_datasets and not train_datasets:
+        raise ValueError(
+            "fixed-direction split requires train_datasets or test_datasets"
+        )
+    if test_datasets:
+        test_mask = dataset.isin(test_datasets).to_numpy()
+    else:
+        test_mask = ~dataset.isin(train_datasets).to_numpy()
     if train_datasets:
-        train_mask = flow_meta["dataset_name"].isin(train_datasets).to_numpy()
+        train_mask = dataset.isin(train_datasets).to_numpy()
     else:
         train_mask = ~test_mask
     return np.where(train_mask & ~test_mask)[0], np.where(test_mask)[0]

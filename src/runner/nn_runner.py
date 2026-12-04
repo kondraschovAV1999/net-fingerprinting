@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import numpy as np
 import pandas as pd
 import pytorch_lightning as pl
 
@@ -138,6 +137,7 @@ class NNRunner(Runner):
 
         out_dir = self.output_dir()
         out_dir.mkdir(parents=True, exist_ok=True)
+        self._save_reports(y_true_pool, y_pred_pool, out_dir)
         out = pd.DataFrame(rows)
         out.to_csv(out_dir / "metrics.csv", index=False)
         mlflow.log_figure(

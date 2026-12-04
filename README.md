@@ -123,10 +123,12 @@ python train.py --multirun hydra/sweeper=optuna hyperparams=foap \
   data_splitting.dataset_scope=leave_one_out
 ```
 
-Fold groups are defined in `config/data_splitting/default.yaml`
-(`loo_groups`: `Qom`, `Tehran` = `[Tehran_1, Tehran_2]`, `Iraq`). Only datasets
-present in `combined.csv` produce folds; absent groups are skipped with a
-warning. A fixed `train_datasets`/`test_datasets` override runs a single split.
+Fold groups are baked into `DataSplittingConfig` (see
+`src/utils/schema/data_splitting.py`) and overrideable via
+`data_splitting.loo_groups=...` — defaults: `Qom`, `Tehran` =
+`[Tehran_1, Tehran_2]`, `Iraq`. Only datasets present in `combined.csv` produce
+folds; absent groups are skipped with a warning. A fixed
+`train_datasets`/`test_datasets` override runs a single split.
 
 View the experiment UI:
 

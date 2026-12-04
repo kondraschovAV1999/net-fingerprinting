@@ -15,6 +15,7 @@ def _make_packet_df(datasets=("Qom",)):
     for app_idx, app in enumerate(["Youtube", "Spotify"]):
         for pcap_idx in range(2):
             ts = t0 + pcap_idx * 100
+            # map by pcap_idx so each dataset holds BOTH apps (app_idx mapping would give single-class per dataset and crash FOAP's per-app OOB random forest)
             ds = datasets[pcap_idx % len(datasets)]
             for flow_idx in range(10):
                 for pkt in range(3):

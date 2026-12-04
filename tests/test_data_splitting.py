@@ -250,3 +250,15 @@ def test_leave_one_dataset_out_needs_two_groups():
     groups = {"Qom": ["Qom"], "Iraq": ["Iraq"]}
     with pytest.raises(ValueError, match=">= 2"):
         leave_one_dataset_out(meta, groups)
+
+
+def test_split_by_dataset_requires_some_datasets():
+    meta = _flow_meta(apps=("A",), pcaps_per_app=3, flows_per_pcap=1)
+    with pytest.raises(ValueError, match="requires train_datasets or test_datasets"):
+        split_by_dataset(meta, None, [])
+
+
+def test_leave_one_dataset_out_requires_groups():
+    meta = _flow_meta(apps=("A",), pcaps_per_app=3, flows_per_pcap=1)
+    with pytest.raises(ValueError, match="non-empty dict"):
+        leave_one_dataset_out(meta, {})
