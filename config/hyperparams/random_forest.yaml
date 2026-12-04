@@ -1,0 +1,13 @@
+# @package hydra.sweeper
+direction: maximize
+n_trials: 50
+n_jobs: 1
+sampler:
+  seed: 42
+params:
+  models.params.n_estimators: range(50, 400, step=50)
+  models.params.max_depth: choice(5, 10, 15, 20, 30, 40)
+  models.params.min_samples_split: range(2, 20)
+  models.params.min_samples_leaf: range(1, 10)
+  models.params.max_features: choice(sqrt, log2)
+  models.params.criterion: choice(gini, entropy)

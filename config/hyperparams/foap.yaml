@@ -1,0 +1,15 @@
+# @package hydra.sweeper
+direction: maximize
+n_trials: 50
+n_jobs: 1
+sampler:
+  seed: 42
+params:
+  models.params.n_min: range(5, 30)
+  models.params.tau_min: range(5.0, 60.0, step=5.0)
+  models.params.lam: tag(log, interval(0.1, 10.0))
+  models.params.delta: range(0.2, 3.0, step=0.2)
+  models.params.s_min: range(0.0, 0.2, step=0.02)
+  models.params.s_max: range(0.25, 0.6, step=0.05)
+  models.params.window: range(5.0, 60.0, step=5.0)
+  models.params.q_min: range(0.3, 0.8, step=0.1)
