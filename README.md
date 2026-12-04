@@ -104,6 +104,30 @@ MLflow run (parameters, metrics, artifacts). Swept keys must already exist in
 the model config under `config/models/`; extend the relevant YAML before
 adding new search dimensions.
 
+## Cross-dataset evaluation (leave-one-out)
+
+`train.py` can evaluate cross-dataset generalization: train on one set of
+datasets, test on another. Set `data_splitting.dataset_scope=leave_one_out`.
+
+```bash
+# Full leave-one-dataset-out: iterate loo_groups (Qom / Tehran / Iraq)
+python train.py training=foap models=foap/default \
+  data_splitting.dataset_scope=leave_one_out
+
+# Fixed direction: train Qom -> test Tehran_2 + Iraq
+python train.py data_splitting.dataset_scope=leave_one_out \
+  data_splitting.train_datasets=[Qom] data_splitting.test_datasets=[Tehran_2,Iraq]
+
+# Tune against cross-dataset macro-F1 (LODO mean fold)
+python train.py --multirun hydra/sweeper=optuna hyperparams=foap \
+  data_splitting.dataset_scope=leave_one_out
+```
+
+Fold groups are defined in `config/data_splitting/default.yaml`
+(`loo_groups`: `Qom`, `Tehran` = `[Tehran_1, Tehran_2]`, `Iraq`). Only datasets
+present in `combined.csv` produce folds; absent groups are skipped with a
+warning. A fixed `train_datasets`/`test_datasets` override runs a single split.
+
 View the experiment UI:
 
 ```bash
