@@ -4,6 +4,7 @@ defaults:
   - preprocessing: default
   - training: foap
   - models: foap/default
+  - hyperparams: none
   - _self_
 
 # Shared across ml / nn / foap.
