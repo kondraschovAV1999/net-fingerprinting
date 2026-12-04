@@ -8,7 +8,12 @@ import numpy as np
 import pandas as pd
 
 from data.flow_data import FlowData
-from data_splitting.split import cross_validate_by_pcap, split_by_pcap
+from data_splitting.split import (
+    cross_validate_by_pcap,
+    leave_one_dataset_out,
+    split_by_dataset,
+    split_by_pcap,
+)
 from evaluation.metrics import compute_metrics
 from runner.runner import RunResult, Runner, mlflow_run
 
@@ -30,7 +35,18 @@ class FOAPRunner(Runner):
         out_dir.mkdir(parents=True, exist_ok=True)
 
         ds = self.config.data_splitting
-        if ds.n_folds is not None:
+        if ds.dataset_scope == "leave_one_out":
+            if ds.train_datasets is not None or ds.test_datasets is not None:
+                train_idx, test_idx = split_by_dataset(
+                    data.flow_meta, ds.train_datasets, ds.test_datasets
+                )
+                rows, y_true, y_pred = self._run_holdout(
+                    data, y, t, trace, train_idx, test_idx
+                )
+            else:
+                folds = leave_one_dataset_out(data.flow_meta, ds.loo_groups)
+                rows, y_true, y_pred = self._run_cv(data, y, t, trace, folds)
+        elif ds.n_folds is not None:
             folds = cross_validate_by_pcap(
                 data.flow_meta, ds.n_folds, ds.dataset_scope, ds.seed
             )
@@ -96,13 +112,13 @@ class FOAPRunner(Runner):
         metrics["rejection_rate"] = float((pred == "unknown").mean())
         return metrics
 
-    def _log_test_composition(self, data, indices, fold: int) -> None:
+    def _log_test_composition(self, data, indices, fold: str) -> None:
         """Log true label of each test pcap — isolates a bad/mislabeled pcap."""
         meta = data.flow_meta.iloc[indices]
         per_pcap = meta.groupby("file_source")["application"].agg(
             lambda s: ",".join(sorted(set(s)))
         )
-        logger.info("fold %d test pcaps: %s", fold, per_pcap.to_dict())
+        logger.info("fold %s test pcaps: %s", fold, per_pcap.to_dict())
 
     def _run_holdout(self, data, y, t, trace, train_idx, test_idx):
         model = self._fit(
@@ -130,25 +146,25 @@ class FOAPRunner(Runner):
         rows = []
         y_true_pool = []
         y_pred_pool = []
-        for fold, (train_idx, test_idx) in enumerate(folds):
+        for name, train_idx, test_idx in folds:
             model = self._fit(
                 data.X.iloc[train_idx].to_numpy(),
                 y[train_idx],
                 t[train_idx],
                 trace[train_idx],
             )
-            self._log_patterns(model, prefix=f"fold_{fold}")
+            self._log_patterns(model, prefix=f"fold_{name}")
             m = self._evaluate(model, data, y, t, trace, test_idx)
             pred = self._predict(
                 model, data.X.iloc[test_idx].to_numpy(), t[test_idx], trace[test_idx]
             )
             per_fold.append(m)
-            rows.append({"model": self.model_name, "fold": fold, **m})
-            mlflow.log_metrics({f"fold_{fold}_{k}": v for k, v in m.items()})
+            rows.append({"model": self.model_name, "fold": name, **m})
+            mlflow.log_metrics({f"fold_{name}_{k}": v for k, v in m.items()})
             acc_by_app = self._per_app_accuracy(y[test_idx], pred)
-            mlflow.log_metrics({f"fold_{fold}_{k}": v for k, v in acc_by_app.items()})
-            logger.info("fold %d per-app accuracy: %s", fold, acc_by_app)
-            self._log_test_composition(data, test_idx, fold)
+            mlflow.log_metrics({f"fold_{name}_{k}": v for k, v in acc_by_app.items()})
+            logger.info("fold %s per-app accuracy: %s", name, acc_by_app)
+            self._log_test_composition(data, test_idx, name)
             y_true_pool.append(y[test_idx])
             y_pred_pool.append(pred)
         agg = pd.DataFrame(per_fold)
