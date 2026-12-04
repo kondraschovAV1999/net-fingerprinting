@@ -1,2 +1,5 @@
 name: svm
-params: {}
+params:
+  C: 1.0
+  kernel: rbf
+  gamma: scale

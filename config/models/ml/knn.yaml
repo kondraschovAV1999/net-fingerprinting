@@ -1,3 +1,5 @@
 name: knn
 params:
   n_neighbors: 10
+  weights: uniform
+  p: 2
