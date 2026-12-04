@@ -11,12 +11,13 @@ from utils.schema.preprocessing import PreprocessingConfig
 from utils.schema.train import TrainConfig
 
 
-def _make_packet_df():
+def _make_packet_df(datasets=("Qom",)):
     rows = []
     t0 = 1_700_000_000
     for app_idx, app in enumerate(["Youtube", "Spotify"]):
         for pcap_idx in range(2):
             ts = t0 + pcap_idx * 100
+            ds = datasets[app_idx % len(datasets)]
             for flow_idx in range(6):
                 for pkt in range(3):
                     rows.append(
@@ -31,7 +32,7 @@ def _make_packet_df():
                             "file_source": f"{app}_{pcap_idx}.pcap",
                             "application": app,
                             "capture_timestamp": float(ts),
-                            "dataset_name": "Qom",
+                            "dataset_name": ds,
                         }
                     )
     return pd.DataFrame(rows)
@@ -76,3 +77,14 @@ def test_ml_runner_cv(tmp_path):
     runner, data = _runner(tmp_path, n_folds=2)
     result = runner.run(data)
     assert set(result.metrics["fold"].astype(str)) == {"0", "1", "mean", "std"}
+
+
+def test_ml_runner_lodo(tmp_path):
+    pkt = _make_packet_df(datasets=("Qom", "Tehran_2"))
+    pkt.to_csv(tmp_path / "packets.csv", index=False)
+    cfg = _config(tmp_path)
+    cfg.data_splitting.dataset_scope = "leave_one_out"
+    data = load_flow_data(cfg)
+    runner = MLRunner(cfg, model_factory=lambda: build_classifier("decision_tree", {}))
+    result = runner.run(data)
+    assert set(result.metrics["fold"].astype(str)) == {"Qom", "Tehran", "mean", "std"}

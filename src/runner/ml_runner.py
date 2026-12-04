@@ -7,7 +7,12 @@ import pandas as pd
 from sklearn.preprocessing import LabelEncoder
 
 from data.flow_data import FlowData
-from data_splitting.split import cross_validate_by_pcap, split_by_pcap
+from data_splitting.split import (
+    cross_validate_by_pcap,
+    leave_one_dataset_out,
+    split_by_dataset,
+    split_by_pcap,
+)
 from evaluation.metrics import compute_metrics
 from runner.runner import RunResult, Runner, mlflow_run
 
@@ -26,7 +31,18 @@ class MLRunner(Runner):
         out_dir.mkdir(parents=True, exist_ok=True)
 
         ds = self.config.data_splitting
-        if ds.n_folds is not None:
+        if ds.dataset_scope == "leave_one_out":
+            if ds.train_datasets is not None or ds.test_datasets is not None:
+                train_idx, test_idx = split_by_dataset(
+                    data.flow_meta, ds.train_datasets, ds.test_datasets
+                )
+                rows, y_true, y_pred = self._run_holdout(
+                    data, le, y_enc, train_idx, test_idx
+                )
+            else:
+                folds = leave_one_dataset_out(data.flow_meta, ds.loo_groups)
+                rows, y_true, y_pred = self._run_cv(data, le, y_enc, folds)
+        elif ds.n_folds is not None:
             folds = cross_validate_by_pcap(
                 data.flow_meta, ds.n_folds, ds.dataset_scope, ds.seed
             )
@@ -76,13 +92,13 @@ class MLRunner(Runner):
         rows = []
         y_true_pool = []
         y_pred_pool = []
-        for fold, (train_idx, test_idx) in enumerate(folds):
+        for name, train_idx, test_idx in folds:
             model = self._train(data.X.iloc[train_idx], y_enc[train_idx])
             m = self._evaluate(model, data, le, test_idx)
             pred = self._predict(model, data.X.iloc[test_idx], le)
             per_fold.append(m)
-            rows.append({"model": self.model_name, "fold": fold, **m})
-            mlflow.log_metrics({f"fold_{fold}_{k}": v for k, v in m.items()})
+            rows.append({"model": self.model_name, "fold": name, **m})
+            mlflow.log_metrics({f"fold_{name}_{k}": v for k, v in m.items()})
             y_true_pool.append(data.y.iloc[test_idx].to_numpy())
             y_pred_pool.append(np.asarray(pred))
         agg = pd.DataFrame(per_fold)
