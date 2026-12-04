@@ -3,7 +3,9 @@ import pytest
 
 from data_splitting.split import (
     cross_validate_by_pcap,
+    leave_one_dataset_out,
     min_pcaps_per_app,
+    split_by_dataset,
     split_by_pcap,
 )
 
@@ -157,7 +159,7 @@ def test_cross_validate_over_cap_raises():
 
 def test_cross_validate_pcap_group_invariant():
     meta = _meta_varying({"A": 3, "B": 6}, flows_per_pcap=3)
-    for train, test in cross_validate_by_pcap(meta, n_folds=3):
+    for _name, train, test in cross_validate_by_pcap(meta, n_folds=3):
         train_pcaps = set(meta.iloc[train]["file_source"])
         test_pcaps = set(meta.iloc[test]["file_source"])
         assert train_pcaps.isdisjoint(test_pcaps)
@@ -166,7 +168,9 @@ def test_cross_validate_pcap_group_invariant():
 def test_cross_validate_each_pcap_in_exactly_one_test_fold():
     meta = _meta_varying({"A": 3, "B": 6}, flows_per_pcap=1)
     seen = {}
-    for fold, (_train, test) in enumerate(cross_validate_by_pcap(meta, n_folds=3)):
+    for fold, (_name, _train, test) in enumerate(
+        cross_validate_by_pcap(meta, n_folds=3)
+    ):
         for idx in test:
             fsrc = meta.iloc[idx]["file_source"]
             assert fsrc not in seen
@@ -180,3 +184,69 @@ def test_cross_validate_invalid_n_folds():
         cross_validate_by_pcap(meta, n_folds=1)
     with pytest.raises(ValueError):
         cross_validate_by_pcap(meta, n_folds=2.5)
+
+
+def test_split_by_dataset_fixed_direction():
+    meta = _flow_meta(
+        apps=("A", "B"),
+        pcaps_per_app=3,
+        flows_per_pcap=2,
+        datasets=("Qom", "Tehran_2", "Iraq"),
+    )
+    train, test = split_by_dataset(meta, ["Qom"], ["Tehran_2", "Iraq"])
+    assert set(meta.iloc[train]["dataset_name"]) == {"Qom"}
+    assert set(meta.iloc[test]["dataset_name"]) == {"Tehran_2", "Iraq"}
+    assert not set(meta.iloc[train]["file_source"]) & set(
+        meta.iloc[test]["file_source"]
+    )
+
+
+def test_split_by_dataset_train_defaults_to_complement():
+    meta = _flow_meta(
+        apps=("A",), pcaps_per_app=3, flows_per_pcap=1, datasets=("Qom", "Tehran_2")
+    )
+    train, test = split_by_dataset(meta, None, ["Tehran_2"])
+    assert set(meta.iloc[train]["dataset_name"]) == {"Qom"}
+    assert set(meta.iloc[test]["dataset_name"]) == {"Tehran_2"}
+
+
+def test_split_by_dataset_requires_column():
+    meta = _flow_meta(apps=("A",), pcaps_per_app=3, flows_per_pcap=1).drop(
+        columns="dataset_name"
+    )
+    with pytest.raises(ValueError, match="dataset_name"):
+        split_by_dataset(meta, ["Qom"], ["Iraq"])
+
+
+def test_leave_one_dataset_out_folds():
+    meta = _flow_meta(
+        apps=("A", "B"),
+        pcaps_per_app=3,
+        flows_per_pcap=2,
+        datasets=("Qom", "Tehran_2", "Iraq"),
+    )
+    groups = {"Qom": ["Qom"], "Tehran": ["Tehran_1", "Tehran_2"], "Iraq": ["Iraq"]}
+    folds = leave_one_dataset_out(meta, groups)
+    names = [n for n, _, _ in folds]
+    assert names == ["Qom", "Tehran", "Iraq"]
+    for name, train_idx, test_idx in folds:
+        assert set(meta.iloc[test_idx]["dataset_name"]).issubset(set(groups[name]))
+        assert not set(meta.iloc[train_idx]["file_source"]) & set(
+            meta.iloc[test_idx]["file_source"]
+        )
+
+
+def test_leave_one_dataset_out_skips_absent_group():
+    meta = _flow_meta(
+        apps=("A",), pcaps_per_app=3, flows_per_pcap=1, datasets=("Qom", "Tehran_2")
+    )
+    groups = {"Qom": ["Qom"], "Tehran": ["Tehran_2"], "Iraq": ["Iraq"]}
+    folds = leave_one_dataset_out(meta, groups)
+    assert [n for n, _, _ in folds] == ["Qom", "Tehran"]
+
+
+def test_leave_one_dataset_out_needs_two_groups():
+    meta = _flow_meta(apps=("A",), pcaps_per_app=3, flows_per_pcap=1, datasets=("Qom",))
+    groups = {"Qom": ["Qom"], "Iraq": ["Iraq"]}
+    with pytest.raises(ValueError, match=">= 2"):
+        leave_one_dataset_out(meta, groups)

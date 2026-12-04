@@ -2,12 +2,67 @@ from __future__ import annotations
 
 import logging
 import math
+from typing import Optional
 
 import numpy as np
 import pandas as pd
 from sklearn.model_selection import StratifiedGroupKFold
 
 logger = logging.getLogger(__name__)
+
+
+def split_by_dataset(
+    flow_meta: pd.DataFrame,
+    train_datasets: Optional[list[str]],
+    test_datasets: list[str],
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return ``(train_idx, test_idx)`` by ``dataset_name`` membership.
+
+    ``test_datasets`` lists the datasets held out for testing. ``train_datasets``
+    restricts training to those datasets; ``None``/empty means "everything not in
+    the test set". Flows from datasets in neither list are excluded.
+    """
+    if "dataset_name" not in flow_meta.columns:
+        raise ValueError("split_by_dataset requires a 'dataset_name' column")
+    if not test_datasets:
+        raise ValueError("test_datasets must be a non-empty list")
+
+    test_mask = flow_meta["dataset_name"].isin(test_datasets).to_numpy()
+    if train_datasets:
+        train_mask = flow_meta["dataset_name"].isin(train_datasets).to_numpy()
+    else:
+        train_mask = ~test_mask
+    return np.where(train_mask & ~test_mask)[0], np.where(test_mask)[0]
+
+
+def leave_one_dataset_out(
+    flow_meta: pd.DataFrame,
+    groups: dict[str, list[str]],
+) -> list[tuple[str, np.ndarray, np.ndarray]]:
+    """Return one ``(name, train_idx, test_idx)`` fold per dataset group.
+
+    Each fold holds out the group's datasets for testing and trains on everything
+    else. Groups with no flows present in the data are skipped (warning). At least
+    two non-empty groups are required.
+    """
+    if "dataset_name" not in flow_meta.columns:
+        raise ValueError("leave_one_dataset_out requires a 'dataset_name' column")
+    if not groups:
+        raise ValueError("groups must be a non-empty dict {name: [datasets]}")
+
+    dataset = flow_meta["dataset_name"]
+    folds: list[tuple[str, np.ndarray, np.ndarray]] = []
+    for name, dsets in groups.items():
+        test_mask = dataset.isin(dsets).to_numpy()
+        if not test_mask.any():
+            logger.warning("LODO group %r has no flows in data; skipping", name)
+            continue
+        folds.append((name, np.where(~test_mask)[0], np.where(test_mask)[0]))
+    if len(folds) < 2:
+        raise ValueError(
+            f"leave_one_dataset_out needs >= 2 non-empty groups, got {len(folds)}"
+        )
+    return folds
 
 
 def _split_pcaps(pcaps: np.ndarray, test_size: float) -> tuple[np.ndarray, np.ndarray]:
@@ -128,8 +183,8 @@ def cross_validate_by_pcap(
     n_folds: int,
     dataset_scope: str = "combined",
     seed: int = 42,
-) -> list[tuple[np.ndarray, np.ndarray]]:
-    """Return one ``(train_idx, test_idx)`` pair per CV fold.
+) -> list[tuple[str, np.ndarray, np.ndarray]]:
+    """Return one ``(name, train_idx, test_idx)`` triple per CV fold.
 
     Uses ``StratifiedGroupKFold`` with ``file_source`` as the group (so whole
     pcaps stay together) and ``application`` as the stratification target.
@@ -170,9 +225,9 @@ def cross_validate_by_pcap(
     flow_src = flow_meta["file_source"].to_numpy()
     sgkf = StratifiedGroupKFold(n_splits=n_folds, shuffle=True, random_state=seed)
 
-    folds: list[tuple[np.ndarray, np.ndarray]] = []
+    folds: list[tuple[str, np.ndarray, np.ndarray]] = []
     for _train_pos, test_pos in sgkf.split(pcap_ids, stratify, groups=pcap_ids):
         test_pcaps = set(pcap_ids[test_pos])
         is_test = np.isin(flow_src, list(test_pcaps))
-        folds.append((np.where(~is_test)[0], np.where(is_test)[0]))
+        folds.append((str(len(folds)), np.where(~is_test)[0], np.where(is_test)[0]))
     return folds
