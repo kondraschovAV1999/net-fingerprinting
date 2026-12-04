@@ -1,4 +1,4 @@
-from runner.runner import _config_sig, _flatten_config
+from runner.runner import Runner, _config_sig, _flatten_config
 from utils.schema.models import ModelSpec
 from utils.schema.nn_train import NNTrainConfig
 from utils.schema.train import TrainConfig
@@ -33,3 +33,11 @@ def test_config_sig_deterministic_and_distinct():
     assert _config_sig(a) == _config_sig(a)
     assert _config_sig(a) != _config_sig(b)
     assert len(_config_sig(a)) == 8
+
+
+def test_cm_figure_scales_with_class_count():
+    small = Runner._cm_figure([[1, 0], [0, 1]], ["a", "b"])
+    large = Runner._cm_figure(
+        [[1] * 10 for _ in range(10)], [f"app_{i}" for i in range(10)]
+    )
+    assert large.get_size_inches()[0] > small.get_size_inches()[0]

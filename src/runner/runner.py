@@ -82,10 +82,12 @@ def mlflow_run(method):
         cfg = self.config
         mlflow.set_tracking_uri(cfg.tracking_uri)
         _enable_autolog(cfg.autolog)
-        mlflow.start_run(run_name=self.model_name)
+        mlflow.set_experiment(cfg.experiment_name)
+        run_name = f"{self.model_name}-{_config_sig(cfg)}"
+        mlflow.start_run(run_name=run_name)
         try:
-            result = method(self, *args, **kwargs)
             self._log_standard_params()
+            result = method(self, *args, **kwargs)
             self._log_confusion_matrix(result.y_true, result.y_pred)
             self._write_metadata(result)
             return result
@@ -116,19 +118,11 @@ class Runner(ABC):
 
     def _log_standard_params(self) -> None:
         cfg = self.config
-        ds = cfg.data_splitting
         apps = ",".join(cfg.applications) if cfg.applications else ""
-        mlflow.log_params(
-            {
-                "dataset": cfg.dataset,
-                "model": self.model_name,
-                "seed": str(ds.seed),
-                "test_size": str(ds.test_size),
-                "n_folds": "" if ds.n_folds is None else str(ds.n_folds),
-                "applications": apps,
-                "framework": self.FRAMEWORK,
-            }
-        )
+        mlflow.log_params(_flatten_config(cfg))
+        mlflow.log_params({"framework": self.FRAMEWORK, "applications": apps})
+        mlflow.set_tags({"dataset": cfg.dataset, "framework": self.FRAMEWORK})
+        mlflow.log_dict(asdict(cfg), "config.json")
 
     def _log_confusion_matrix(self, y_true, y_pred) -> None:
         labels = sorted(set(y_true))
@@ -140,17 +134,21 @@ class Runner(ABC):
 
     @staticmethod
     def _cm_figure(cm, labels) -> Figure:
-        fig = Figure(figsize=(6, 5))
+        n = len(labels)
+        w = max(6.0, 4.0 + 0.5 * n)
+        h = max(5.0, 4.0 + 0.45 * n)
+        fig = Figure(figsize=(w, h))
         ax = fig.add_subplot(111)
         im = ax.imshow(cm, cmap="Blues")
         fig.colorbar(im, ax=ax)
         ax.set_xticks(range(len(labels)))
-        ax.set_xticklabels(labels, rotation=45)
+        ax.set_xticklabels(labels, rotation=45, ha="right", rotation_mode="anchor")
         ax.set_yticks(range(len(labels)))
         ax.set_yticklabels(labels)
         ax.set_xlabel("Predicted")
         ax.set_ylabel("True")
         ax.set_title("Confusion matrix")
+        fig.tight_layout()
         return fig
 
     def _save_reports(self, y_true, y_pred, out_dir: Path) -> None:
