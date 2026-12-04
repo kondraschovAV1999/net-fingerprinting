@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import functools
+import hashlib
 import json
 import logging
 from abc import ABC, abstractmethod
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, fields, is_dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -41,6 +42,36 @@ def extract_objective(result: RunResult, metric: str = "macro_f1") -> float:
     m = result.metrics
     row = m[m["fold"] == "mean"] if "fold" in m.columns else m[m["split"] == "test"]
     return float(row[metric].iloc[0])
+
+
+def _flatten_config(config) -> dict[str, str]:
+    """Flatten a config dataclass into dot-notation string params for MLflow."""
+
+    def walk(prefix: str, obj, out: dict[str, str]) -> None:
+        if is_dataclass(obj):
+            for f in fields(obj):
+                walk(
+                    f"{prefix}.{f.name}" if prefix else f.name,
+                    getattr(obj, f.name),
+                    out,
+                )
+        elif isinstance(obj, dict):
+            for k, v in obj.items():
+                walk(f"{prefix}.{k}" if prefix else str(k), v, out)
+        elif isinstance(obj, (list, tuple)):
+            out[prefix] = str(list(obj))
+        else:
+            out[prefix] = "" if obj is None else str(obj)
+
+    out: dict[str, str] = {}
+    walk("", config, out)
+    return out
+
+
+def _config_sig(config) -> str:
+    """8-char deterministic hash of the flattened config (run-name suffix)."""
+    payload = json.dumps(sorted(_flatten_config(config).items()))
+    return hashlib.md5(payload.encode()).hexdigest()[:8]
 
 
 def mlflow_run(method):
