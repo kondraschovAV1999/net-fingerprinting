@@ -38,6 +38,34 @@ def _make_packet_df():
     return pd.DataFrame(rows)
 
 
+def _make_two_dataset_packet_df():
+    rows = []
+    t0 = 1_700_000_000
+    for app_idx, app in enumerate(["Youtube", "Spotify"]):
+        for pcap_idx in range(3):
+            ds = "Qom" if app_idx == 0 else "Tehran_2"
+            fsrc = f"{app}_{pcap_idx}.pcap"
+            ts = t0 + pcap_idx * 100
+            for flow_idx in range(16):
+                for pkt in range(3):
+                    rows.append(
+                        {
+                            "src_ip": "10.0.0.1",
+                            "dst_ip": f"8.{app_idx}.{pcap_idx}.{flow_idx}",
+                            "src_port": 40000 + flow_idx,
+                            "dst_port": 443,
+                            "protocol": "TCP",
+                            "time": float(ts + flow_idx * 10 + pkt),
+                            "len": 100 + pkt,
+                            "file_source": fsrc,
+                            "application": app,
+                            "capture_timestamp": float(ts),
+                            "dataset_name": ds,
+                        }
+                    )
+    return pd.DataFrame(rows)
+
+
 def _config(tmp_path):
     return NNTrainConfig(
         combined_csv=str(tmp_path / "packets.csv"),
@@ -113,6 +141,26 @@ def test_invalid_stride_pct_raises(tmp_path):
     cfg.stride_pct = 101
     with pytest.raises(ValueError, match="stride_pct"):
         SequenceDataModule(cfg, None)
+
+
+def test_datamodule_accepts_injected_indices(tmp_path):
+    pkt = _make_two_dataset_packet_df()
+    pkt.to_csv(tmp_path / "packets.csv", index=False)
+    cfg = _config(tmp_path)
+    flow_data = load_flow_data(cfg)
+    meta = flow_data.flow_meta
+    train_idx = np.flatnonzero(meta["dataset_name"].to_numpy() == "Qom")
+    test_idx = np.flatnonzero(meta["dataset_name"].to_numpy() == "Tehran_2")
+
+    dm = SequenceDataModule(
+        cfg, flow_data, train_indices=train_idx, test_indices=test_idx
+    )
+    dm.setup("fit")
+
+    assert dm.train_indices is not None
+    assert dm.test_indices is not None
+    assert set(dm.test_indices).issubset(set(test_idx))
+    assert set(dm.train_indices).issubset(set(train_idx))
 
 
 def test_thin_split_warns(tmp_path, caplog):

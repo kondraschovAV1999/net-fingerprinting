@@ -34,11 +34,19 @@ class SequenceDataset(Dataset):
 class SequenceDataModule(pl.LightningDataModule):
     """Builds sliding windows of per-flow features and serves DataLoaders."""
 
-    def __init__(self, config: NNTrainConfig, flow_data) -> None:
+    def __init__(
+        self,
+        config: NNTrainConfig,
+        flow_data,
+        train_indices: np.ndarray | None = None,
+        test_indices: np.ndarray | None = None,
+    ) -> None:
         super().__init__()
         self._validate(config)
         self.config = config
         self.flow_data = flow_data
+        self._outer_train = train_indices
+        self._outer_test = test_indices
         self.in_features: int | None = None
         self.num_classes: int | None = None
         self.classes: list[str] = []
@@ -91,13 +99,19 @@ class SequenceDataModule(pl.LightningDataModule):
         app = flow_meta["application"].to_numpy()
         fstart = flow_meta["flow_start"].to_numpy()
 
-        train_idx, test_idx = split_by_pcap(
-            flow_meta, cfg.data_splitting.test_size, cfg.data_splitting.dataset_scope
-        )
+        if self._outer_train is not None and self._outer_test is not None:
+            train_idx = self._outer_train
+            test_idx = self._outer_test
+            val_scope = "combined"
+        else:
+            train_idx, test_idx = split_by_pcap(
+                flow_meta,
+                cfg.data_splitting.test_size,
+                cfg.data_splitting.dataset_scope,
+            )
+            val_scope = cfg.data_splitting.dataset_scope
         sub = flow_meta.iloc[train_idx].reset_index(drop=True)
-        tr_rel, val_rel = split_by_pcap(
-            sub, cfg.val_size, cfg.data_splitting.dataset_scope
-        )
+        tr_rel, val_rel = split_by_pcap(sub, cfg.val_size, val_scope)
         val_idx = train_idx[val_rel]
         train_idx = train_idx[tr_rel]
 
