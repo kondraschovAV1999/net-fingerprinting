@@ -1,3 +1,4 @@
 # @package _global_
 training: foap
-autolog: sklearn
+autolog: none
+filtering: true

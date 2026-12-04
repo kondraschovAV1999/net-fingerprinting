@@ -1,16 +1,30 @@
 # Chronological, per-pcap, per-application data split.
 #
 # test_size: fraction of pcaps held out as test (newest); rest = train.
-test_size: 0.15
+test_size: 0.3
 
 # n_folds: null = single holdout split; N = N-fold cross-validation
 # (StratifiedGroupKFold). Must be <= the smallest per-app pcap count.
-n_folds: 3
+#n_folds: 4
 
 # Random seed for CV fold shuffling.
 seed: 42
 
 # How to group PCAPs before the split:
-#   - combined     : split each application across all datasets together
-#   - per_dataset  : split each (dataset, application) independently
+#   - combined      : split each application across all datasets together
+#   - per_dataset   : split each (dataset, application) independently
+#   - leave_one_out : cross-dataset eval (see loo_groups below)
 dataset_scope: combined
+
+# Cross-dataset leave-one-out (active when dataset_scope: leave_one_out).
+# Each key is a fold name; its datasets are held out as the test set while
+# everything else trains. Groups with no data in combined.csv are skipped.
+loo_groups:
+  Qom: [Qom]
+  Tehran: [Tehran_1, Tehran_2]
+  Iraq: [Iraq]
+
+# Fixed direction (single split) instead of iterating loo_groups. Set
+# dataset_scope: leave_one_out, then uncomment one (or both) of:
+# train_datasets: [Qom]            # train only these
+# test_datasets: [Tehran_2, Iraq]  # test these (train = complement if train_datasets unset)

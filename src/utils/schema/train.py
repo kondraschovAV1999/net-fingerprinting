@@ -23,3 +23,4 @@ class TrainConfig:
     experiment_name: str = "net-fingerprinting"
     autolog: str = "sklearn"
     objective: str = "macro_f1"
+    filtering: bool = True

@@ -1,10 +1,10 @@
 name: foap
 params:
-  n_min: 10
-  tau_min: 20.0
-  lam: 1.0
-  delta: 0.5
-  s_min: 0.1
-  s_max: 0.25
-  window: 20.0
-  q_min: 0.5
+  n_min: 26
+  tau_min: 5.0
+  lam: 1.8797194169059896
+  delta: 0.4
+  s_min: 0.08
+  s_max: 0.45
+  window: 5.0
+  q_min: 0.3

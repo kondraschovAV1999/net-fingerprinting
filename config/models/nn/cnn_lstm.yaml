@@ -1,4 +1,4 @@
 name: cnn_lstm
 params:
-  lstm_hidden_size: 128
-  dropout: 0.2
+  lstm_hidden_size: 32
+  dropout: 0.3

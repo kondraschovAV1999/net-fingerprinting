@@ -14,7 +14,7 @@ datasets:
     version: 1
 
 # Which datasets to process. null = all; scalar or list accepted at runtime.
-selected_datasets: Qom
+selected_datasets: [Qom, Tehran_1, Tehran_2, Iraq]
 
 # None or [] = all applications (no filtering).
 applications: [ "Youtube", "Spotify", "Google Drive", "Instagram", "Google Play Store",  "Google Chrome", "Perplexity","Copilot", "Microsoft Edge", "Opera Mini", "Skype", "Telegram", "Whatsapp Messenger", "Eitaa", "Gmail", "Email" ]

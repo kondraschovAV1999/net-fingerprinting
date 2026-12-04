@@ -9,7 +9,8 @@ defaults:
 
 # Shared across ml / nn / foap.
 dataset: Qom
-applications: [ "Gmail", "Google Drive", "Telegram", "Copilot"]
+#applications: ["Youtube", "Spotify", "Google Drive", "Instagram", "Google Play Store",  "Google Chrome", "Perplexity","Copilot", "Microsoft Edge", "Opera Mini", "Skype", "Telegram", "Whatsapp Messenger", "Eitaa", "Gmail", "Email"]
+applications: [ "Gmail", "Google Drive", "Telegram", "Copilot", "Youtube", "Spotify"]
 #max_pcaps_per_app: null
 combined_csv: data/processed/combined.csv
 base_output_folder: output

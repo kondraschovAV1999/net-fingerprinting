@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import queue
 import re
@@ -39,6 +40,7 @@ class _ExtractionContext:
     filename_pattern: str
     raw_dir: Path
     interim_dir: Path
+    manifest: dict[str, list[str]]
 
 
 @dataclass(frozen=True)
@@ -83,6 +85,76 @@ def _app_dest(interim_dir: Path, name: str, filename_pattern: str) -> Path:
     dest_dir = interim_dir / _sanitize(app)
     dest_dir.mkdir(parents=True, exist_ok=True)
     return dest_dir / name
+
+
+_MANIFEST_NAME = "_manifest.json"
+_MANIFEST_APPS_KEY = "_applications"
+
+
+def _load_manifest(
+    interim_dir: Path, applications: Optional[set[str]]
+) -> dict[str, list[str]]:
+    """Load a per-dataset archive->members manifest, or {} if absent/stale.
+
+    The manifest records each archive's member names so later runs can skip
+    the (network-bound) remote RAR-header reads when everything is already
+    extracted. It is keyed to the application selection: if the selection
+    changed since the last run, the manifest is treated as stale.
+    """
+    path = interim_dir / _MANIFEST_NAME
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        logger.warning("Ignoring unreadable manifest %s", path)
+        return {}
+    if not isinstance(data, dict):
+        return {}
+
+    recorded_apps = data.get(_MANIFEST_APPS_KEY)
+    current_apps = sorted(applications) if applications else None
+    if recorded_apps != current_apps:
+        logger.info("Manifest %s is stale (applications changed); ignoring", path)
+        return {}
+
+    manifest: dict[str, list[str]] = {}
+    for name, members in data.items():
+        if name.startswith("_") or not isinstance(members, list):
+            continue
+        manifest[str(name)] = [str(m) for m in members]
+    return manifest
+
+
+def _save_manifest(
+    interim_dir: Path,
+    manifest: dict[str, list[str]],
+    applications: Optional[set[str]],
+) -> None:
+    """Persist the archive->members manifest for future fast-path lookups."""
+    if not manifest:
+        return
+    payload = {
+        _MANIFEST_APPS_KEY: sorted(applications) if applications else None,
+        **manifest,
+    }
+    path = interim_dir / _MANIFEST_NAME
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    tmp.replace(path)
+
+
+def _members_already_extracted(
+    member_names: list[str], ctx: _ExtractionContext
+) -> list[Path] | None:
+    """Return every member's dest path if all are already on disk, else None."""
+    dests: list[Path] = []
+    for member_name in member_names:
+        dest = _app_dest(ctx.interim_dir, member_name, ctx.filename_pattern)
+        if not (dest.exists() and dest.stat().st_size > 0):
+            return None
+        dests.append(dest)
+    return dests
 
 
 def _matches_application(
@@ -169,13 +241,17 @@ def download_application_pcaps(
     if download_cfg.max_files is not None:
         archives = archives[: download_cfg.max_files]
 
+    norm_apps = _normalize_applications(applications)
+    manifest = _load_manifest(interim_dir, norm_apps)
+
     ctx = _ExtractionContext(
         download_cfg=download_cfg,
         extract_cfg=extract_cfg,
-        applications=_normalize_applications(applications),
+        applications=norm_apps,
         filename_pattern=filename_pattern,
         raw_dir=raw_dir,
         interim_dir=interim_dir,
+        manifest=manifest,
     )
 
     has_rar = any(
@@ -247,6 +323,7 @@ def download_application_pcaps(
         for ex_fut in as_completed(ex_futures):
             collect(ex_fut.result())
 
+    _save_manifest(interim_dir, manifest, norm_apps)
     return downloaded
 
 
@@ -266,10 +343,29 @@ def _download_stage(
         arrived_queue.put(_QueuedArchive(name=name, path=dest, delete_after=False))
         return []
 
+    # Fast path: if a prior run already recorded this archive's members and they
+    # are all on disk, skip the (network-bound) remote RAR-header read.
+    cached_members = ctx.manifest.get(name)
+    if cached_members:
+        already = _members_already_extracted(cached_members, ctx)
+        if already is not None:
+            logger.info(
+                "Skipping %s (%d members already extracted)", name, len(already)
+            )
+            return already
+
     with (
         RemoteRangeFile(url, ctx.download_cfg.user_agent, evict=False) as remote_file,
         rarfile.RarFile(remote_file) as archive,
     ):
+        member_names = select_application_members(
+            archive.infolist(),
+            list(ctx.applications) if ctx.applications is not None else None,
+            ctx.filename_pattern,
+        )
+        # Record member names so future runs can use the fast path above.
+        ctx.manifest[name] = member_names
+
         if archive.is_solid():
             if not ctx.download_cfg.solid_fallback:
                 logger.warning(
@@ -287,11 +383,6 @@ def _download_stage(
             )
             return []
 
-        member_names = select_application_members(
-            archive.infolist(),
-            list(ctx.applications) if ctx.applications is not None else None,
-            ctx.filename_pattern,
-        )
         already_extracted, pending = _partition_members(
             archive,
             member_names,
