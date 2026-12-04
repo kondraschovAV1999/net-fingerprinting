@@ -7,7 +7,7 @@ import pytorch_lightning as pl
 
 from data.flow_data import FlowData
 from data_splitting.split import leave_one_dataset_out, split_by_dataset
-from evaluation.neural import confusion_matrix_figure, evaluate_splits
+from evaluation.neural import evaluate_splits
 from runner.runner import RunResult, Runner, mlflow_run
 from utils.Lightning.LightningDataModule import SequenceDataModule
 from utils.Lightning.LightningModule import SequenceLightningModule
@@ -74,10 +74,6 @@ class NNRunner(Runner):
                     if k not in ("model", "split")
                 }
             )
-        mlflow.log_figure(
-            confusion_matrix_figure(yt_test, yp_test), "confusion_matrix.png"
-        )
-        mlflow.log_artifact(str(out_dir / "confusion_matrix.csv"))
         return RunResult(metrics=out, y_true=yt_test, y_pred=yp_test)
 
     def _run_lodo(self, data, folds) -> RunResult:
@@ -140,7 +136,4 @@ class NNRunner(Runner):
         self._save_reports(y_true_pool, y_pred_pool, out_dir)
         out = pd.DataFrame(rows)
         out.to_csv(out_dir / "metrics.csv", index=False)
-        mlflow.log_figure(
-            confusion_matrix_figure(y_true_pool, y_pred_pool), "confusion_matrix.png"
-        )
         return RunResult(metrics=out, y_true=y_true_pool, y_pred=y_pred_pool)
