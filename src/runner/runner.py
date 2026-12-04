@@ -32,6 +32,17 @@ class RunResult:
     y_pred: list
 
 
+def extract_objective(result: RunResult, metric: str = "macro_f1") -> float:
+    """Return the scalar objective to optimize from a run's metrics.
+
+    CV results carry a ``fold == "mean"`` row; holdout results carry a
+    ``split == "test"`` row. Both carry the same metric columns.
+    """
+    m = result.metrics
+    row = m[m["fold"] == "mean"] if "fold" in m.columns else m[m["split"] == "test"]
+    return float(row[metric].iloc[0])
+
+
 def mlflow_run(method):
     """Wrap a runner's ``run`` with the MLflow lifecycle + shared logging."""
 
