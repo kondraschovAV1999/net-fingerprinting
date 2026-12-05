@@ -9,6 +9,7 @@ class DataSplittingConfig:
     datasets: Optional[list[str]] = None
     strategy: str = "default"
     test_size: float = 0.15
+    val_size: float = 0.15
     n_folds: Optional[int] = None
     seed: int = 42
     loo_groups: dict[str, list[str]] = field(

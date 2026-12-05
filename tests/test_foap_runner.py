@@ -13,7 +13,7 @@ def _make_packet_df(datasets=("Qom",)):
     rows = []
     t0 = 1_700_000_000
     for app_idx, app in enumerate(["Youtube", "Spotify"]):
-        for pcap_idx in range(2):
+        for pcap_idx in range(5):
             ts = t0 + pcap_idx * 100
             # map by pcap_idx so each dataset holds BOTH apps (app_idx mapping would give single-class per dataset and crash FOAP's per-app OOB random forest)
             ds = datasets[pcap_idx % len(datasets)]
@@ -62,7 +62,7 @@ def test_foap_runner_holdout(tmp_path):
         "macro_f1",
         "weighted_f1",
     }
-    assert set(result.metrics["split"]) == {"train", "test"}
+    assert set(result.metrics["split"]) == {"train", "val", "test"}
     assert (tmp_path / "out" / "FOAP" / "foap" / "metadata.json").exists()
 
 

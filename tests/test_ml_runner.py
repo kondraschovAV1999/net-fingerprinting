@@ -15,7 +15,7 @@ def _make_packet_df(datasets=("Qom",)):
     rows = []
     t0 = 1_700_000_000
     for app_idx, app in enumerate(["Youtube", "Spotify"]):
-        for pcap_idx in range(2):
+        for pcap_idx in range(5):
             ts = t0 + pcap_idx * 100
             ds = datasets[app_idx % len(datasets)]
             for flow_idx in range(6):
@@ -72,7 +72,7 @@ def test_ml_runner_holdout(tmp_path):
         "macro_f1",
         "weighted_f1",
     }
-    assert set(result.metrics["split"]) == {"train", "test"}
+    assert set(result.metrics["split"]) == {"train", "val", "test"}
     assert (tmp_path / "out" / "ML" / "decision_tree" / "metadata.json").exists()
 
 

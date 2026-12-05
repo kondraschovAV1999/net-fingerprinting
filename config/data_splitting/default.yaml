@@ -2,12 +2,15 @@
 #
 # datasets: which datasets to load from combined.csv. null = all datasets.
 # Example: datasets: [Qom]
-datasets: null
+datasets: [Qom]
 
 strategy: default
 
 # test_size: fraction of pcaps held out as test (newest); rest = train.
 test_size: 0.3
+
+# val_size: fraction of the train pcaps held out as validation (for tuning).
+val_size: 0.15
 
 # Random seed.
 seed: 42

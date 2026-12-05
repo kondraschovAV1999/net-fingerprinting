@@ -149,6 +149,7 @@ Three split strategies, selected via the `data_splitting` group:
 | `datasets` | `null` | Which datasets to load from `combined.csv`; `null` = all, e.g. `[Qom, Tehran_2]` |
 | `strategy` | `default` | `default` \| `cross_validation` \| `leave_one_out` |
 | `test_size` | `0.15` | Fraction of pcaps held out (newest) for the `default` strategy |
+| `val_size` | `0.15` | Fraction of train pcaps held out as validation (the tuning objective) for the `default` strategy |
 | `n_folds` | `null` | Number of CV folds (`>= 2`) for `cross_validation` |
 | `seed` | `42` | Random seed for CV fold shuffling |
 | `loo_groups` | `{Qom, Tehran: [Tehran_1, Tehran_2], Iraq}` | Fold name → its datasets (test set) for `leave_one_out` |

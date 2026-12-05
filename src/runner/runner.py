@@ -37,10 +37,10 @@ def extract_objective(result: RunResult, metric: str = "macro_f1") -> float:
     """Return the scalar objective to optimize from a run's metrics.
 
     CV results carry a ``fold == "mean"`` row; holdout results carry a
-    ``split == "test"`` row. Both carry the same metric columns.
+    ``split == "val"`` row. Both carry the same metric columns.
     """
     m = result.metrics
-    row = m[m["fold"] == "mean"] if "fold" in m.columns else m[m["split"] == "test"]
+    row = m[m["fold"] == "mean"] if "fold" in m.columns else m[m["split"] == "val"]
     return float(row[metric].iloc[0])
 
 

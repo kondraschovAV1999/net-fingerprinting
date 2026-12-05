@@ -37,11 +37,12 @@ class FOAPRunner(Runner):
         ds = self.config.data_splitting
         if ds.strategy == "leave_one_out":
             if ds.train_datasets is not None or ds.test_datasets is not None:
-                train_idx, test_idx = split_by_dataset(
+                train_val_idx, test_idx = split_by_dataset(
                     data.flow_meta, ds.train_datasets, ds.test_datasets
                 )
+                train_idx, val_idx = self._train_val_split(data, train_val_idx)
                 rows, y_true, y_pred = self._run_holdout(
-                    data, y, t, trace, train_idx, test_idx
+                    data, y, t, trace, train_idx, val_idx, test_idx
                 )
             else:
                 folds = leave_one_dataset_out(data.flow_meta, ds.loo_groups)
@@ -50,9 +51,10 @@ class FOAPRunner(Runner):
             folds = cross_validate_by_pcap(data.flow_meta, ds.n_folds, ds.seed)
             rows, y_true, y_pred = self._run_cv(data, y, t, trace, folds)
         else:
-            train_idx, test_idx = split_by_pcap(data.flow_meta, ds.test_size)
+            train_val_idx, test_idx = split_by_pcap(data.flow_meta, ds.test_size)
+            train_idx, val_idx = self._train_val_split(data, train_val_idx)
             rows, y_true, y_pred = self._run_holdout(
-                data, y, t, trace, train_idx, test_idx
+                data, y, t, trace, train_idx, val_idx, test_idx
             )
 
         self._save_reports(y_true, y_pred, out_dir)
@@ -116,7 +118,13 @@ class FOAPRunner(Runner):
         )
         logger.info("fold %s test pcaps: %s", fold, per_pcap.to_dict())
 
-    def _run_holdout(self, data, y, t, trace, train_idx, test_idx):
+    def _train_val_split(self, data, train_val_idx):
+        ds = self.config.data_splitting
+        sub = data.flow_meta.iloc[train_val_idx].reset_index(drop=True)
+        tr_rel, val_rel = split_by_pcap(sub, ds.val_size)
+        return train_val_idx[tr_rel], train_val_idx[val_rel]
+
+    def _run_holdout(self, data, y, t, trace, train_idx, val_idx, test_idx):
         model = self._fit(
             data.X.iloc[train_idx].to_numpy(),
             y[train_idx],
@@ -125,14 +133,17 @@ class FOAPRunner(Runner):
         )
         self._log_patterns(model)
         m_train = self._evaluate(model, data, y, t, trace, train_idx)
+        m_val = self._evaluate(model, data, y, t, trace, val_idx)
         m_test = self._evaluate(model, data, y, t, trace, test_idx)
         pred_test = self._predict(
             model, data.X.iloc[test_idx].to_numpy(), t[test_idx], trace[test_idx]
         )
         mlflow.log_metrics({f"train_{k}": v for k, v in m_train.items()})
+        mlflow.log_metrics({f"val_{k}": v for k, v in m_val.items()})
         mlflow.log_metrics({f"test_{k}": v for k, v in m_test.items()})
         rows = [
             {"model": self.model_name, "split": "train", **m_train},
+            {"model": self.model_name, "split": "val", **m_val},
             {"model": self.model_name, "split": "test", **m_test},
         ]
         return rows, y[test_idx].tolist(), pred_test.tolist()

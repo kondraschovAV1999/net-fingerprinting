@@ -78,8 +78,9 @@ python train.py --multirun models=ml/random_forest,ml/xgboost,ml/lightgbm
 [`hydra-optuna-sweeper`](https://hydra.cc/docs/1.3/plugins/optuna_sweeper/)
 plugin. Search spaces are declarative configs in `config/hyperparams/`
 (`foap`, `random_forest`, `xgboost`, `lightgbm`, `svm`, `knn`,
-`decision_tree`, `logistic`, `nn`). The objective is `macro_f1` (maximized),
-configurable via `objective=<metric>`.
+`decision_tree`, `logistic`, `nn`). The objective is `macro_f1` (maximized) on
+the **validation** split (holdout) or CV/LOO mean fold — the test set is never
+used for tuning. Configurable via `objective=<metric>`.
 
 ```bash
 # FOAP (default.yaml already selects training=foap)

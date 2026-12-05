@@ -33,11 +33,12 @@ class MLRunner(Runner):
         ds = self.config.data_splitting
         if ds.strategy == "leave_one_out":
             if ds.train_datasets is not None or ds.test_datasets is not None:
-                train_idx, test_idx = split_by_dataset(
+                train_val_idx, test_idx = split_by_dataset(
                     data.flow_meta, ds.train_datasets, ds.test_datasets
                 )
+                train_idx, val_idx = self._train_val_split(data, train_val_idx)
                 rows, y_true, y_pred = self._run_holdout(
-                    data, le, y_enc, train_idx, test_idx
+                    data, le, y_enc, train_idx, val_idx, test_idx
                 )
             else:
                 folds = leave_one_dataset_out(data.flow_meta, ds.loo_groups)
@@ -46,9 +47,10 @@ class MLRunner(Runner):
             folds = cross_validate_by_pcap(data.flow_meta, ds.n_folds, ds.seed)
             rows, y_true, y_pred = self._run_cv(data, le, y_enc, folds)
         else:
-            train_idx, test_idx = split_by_pcap(data.flow_meta, ds.test_size)
+            train_val_idx, test_idx = split_by_pcap(data.flow_meta, ds.test_size)
+            train_idx, val_idx = self._train_val_split(data, train_val_idx)
             rows, y_true, y_pred = self._run_holdout(
-                data, le, y_enc, train_idx, test_idx
+                data, le, y_enc, train_idx, val_idx, test_idx
             )
 
         self._save_reports(y_true, y_pred, out_dir)
@@ -70,15 +72,24 @@ class MLRunner(Runner):
             data.y.iloc[indices], pred, zero_division=self.config.zero_division
         )
 
-    def _run_holdout(self, data, le, y_enc, train_idx, test_idx):
+    def _train_val_split(self, data, train_val_idx):
+        ds = self.config.data_splitting
+        sub = data.flow_meta.iloc[train_val_idx].reset_index(drop=True)
+        tr_rel, val_rel = split_by_pcap(sub, ds.val_size)
+        return train_val_idx[tr_rel], train_val_idx[val_rel]
+
+    def _run_holdout(self, data, le, y_enc, train_idx, val_idx, test_idx):
         model = self._train(data.X.iloc[train_idx], y_enc[train_idx])
         m_train = self._evaluate(model, data, le, train_idx)
+        m_val = self._evaluate(model, data, le, val_idx)
         m_test = self._evaluate(model, data, le, test_idx)
         pred_test = self._predict(model, data.X.iloc[test_idx], le)
         mlflow.log_metrics({f"train_{k}": v for k, v in m_train.items()})
+        mlflow.log_metrics({f"val_{k}": v for k, v in m_val.items()})
         mlflow.log_metrics({f"test_{k}": v for k, v in m_test.items()})
         rows = [
             {"model": self.model_name, "split": "train", **m_train},
+            {"model": self.model_name, "split": "val", **m_val},
             {"model": self.model_name, "split": "test", **m_test},
         ]
         return rows, data.y.iloc[test_idx].to_numpy(), np.asarray(pred_test)
