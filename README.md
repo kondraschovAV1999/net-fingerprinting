@@ -15,6 +15,8 @@ Declarative `.yaml` files managed dynamically via [Hydra](https://hydra.cc).
   cnn_lstm), `foap/` (open-world).
 - **`data_splitting/`**: split strategies — `default` (holdout),
   `cross_validation` (k-fold), `leave_one_out` (cross-dataset).
+- **`hyperparams/`**: per-model Optuna search spaces (`foap`, `random_forest`,
+  `xgboost`, `lightgbm`, `svm`, `knn`, `decision_tree`, `logistic`, `nn`).
 - **`preprocessing/`**: flow-feature extraction presets (`foap`, `basic`,
   `statistical`).
 - **`data_loading/`**: paths, batch/download settings for raw PCAPs.
@@ -56,10 +58,14 @@ the fitted model). The backend is configured in `config/default.yaml`
 (`tracking_uri: sqlite:///mlflow.db`).
 
 ```bash
-# Classical ML (default training type)
-python train.py                              # random_forest
-python train.py models=ml/xgboost
-python train.py data_splitting=cross_validation data_splitting.n_folds=5
+# Neural (Lightning) — current default
+python train.py                              # nn/gru
+
+# Classical ML
+python train.py training=ml models=ml/random_forest
+python train.py training=ml models=ml/xgboost
+python train.py training=ml models=ml/random_forest \
+  data_splitting=cross_validation data_splitting.n_folds=5
 
 # Neural (Lightning)
 python train.py training=nn models=nn/gru
@@ -69,7 +75,7 @@ python train.py training=nn models=nn/cnn1d epochs=100 accelerator=cpu
 python train.py training=foap models=foap/default
 
 # Several models in one Hydra multirun
-python train.py --multirun models=ml/random_forest,ml/xgboost,ml/lightgbm
+python train.py --multirun training=ml models=ml/random_forest,ml/xgboost,ml/lightgbm
 ```
 
 ## Hyperparameter tuning (Optuna)
@@ -83,8 +89,9 @@ the **validation** split (holdout) or CV/LOO mean fold — the test set is never
 used for tuning. Configurable via `objective=<metric>`.
 
 ```bash
-# FOAP (default.yaml already selects training=foap)
-python train.py --multirun hydra/sweeper=optuna hyperparams=foap
+# FOAP
+python train.py --multirun training=foap models=foap/default \
+  hydra/sweeper=optuna hyperparams=foap
 
 # Random forest
 python train.py --multirun training=ml models=ml/random_forest \
@@ -100,7 +107,7 @@ python train.py --multirun hydra/sweeper=optuna hyperparams=foap \
 ```
 
 Best params and best value are written to
-`outputs/<date>/<time>/optimization_results.yaml`. Every trial is a normal
+`multirun/<date>/<time>/optimization_results.yaml`. Every trial is a normal
 MLflow run (parameters, metrics, artifacts). Swept keys must already exist in
 the model config under `config/models/`; extend the relevant YAML before
 adding new search dimensions.
@@ -119,8 +126,8 @@ python train.py data_splitting=leave_one_out \
   data_splitting.train_datasets=[Qom] data_splitting.test_datasets=[Tehran_2,Iraq]
 
 # Tune against cross-dataset macro-F1 (LOO mean fold)
-python train.py --multirun hydra/sweeper=optuna hyperparams=foap \
-  data_splitting=leave_one_out
+python train.py --multirun training=foap models=foap/default \
+  hydra/sweeper=optuna hyperparams=foap data_splitting=leave_one_out
 ```
 
 `loo_groups` maps a fold name → its datasets (defaults `Qom`, `Tehran` =

@@ -13,13 +13,14 @@ config group:
 
 | `training` | Model group | Runs via | Framework |
 |-----------|-------------|----------|-----------|
-| `ml` (default) | `config/models/ml/*` | `MLRunner` | sklearn/xgboost/lightgbm |
-| `nn` | `config/models/nn/*` | `NNRunner` | PyTorch Lightning |
+| `ml` | `config/models/ml/*` | `MLRunner` | sklearn/xgboost/lightgbm |
+| `nn` (default) | `config/models/nn/*` | `NNRunner` | PyTorch Lightning |
 | `foap` | `config/models/foap/*` | `FOAPRunner` | FOAP (open-world, closed-world eval) |
 
 ```bash
-python train.py                              # ml, random_forest (default)
-python train.py models=ml/xgboost
+python train.py                              # nn, gru (default)
+python train.py training=ml models=ml/random_forest
+python train.py training=ml models=ml/xgboost
 python train.py training=nn models=nn/gru
 python train.py training=foap models=foap/default
 python train.py training=nn models=nn/cnn1d epochs=100 accelerator=cpu
@@ -36,8 +37,9 @@ and carries the fields shared across all training types:
 defaults:
   - data_splitting: default
   - preprocessing: default
-  - training: ml            # ml | nn | foap
-  - models: ml/random_forest
+  - training: nn            # ml | nn | foap
+  - models: nn/gru
+  - hyperparams: none
   - _self_
 ```
 
@@ -55,12 +57,21 @@ defaults:
 Type-specific settings. Each file sets `training: <type>` (the dispatch key) and
 `autolog`, and `nn` adds device + training-loop fields:
 
-`training/ml.yaml` / `training/foap.yaml`:
+`training/ml.yaml`:
 
 ```yaml
 # @package _global_
-training: ml           # (foap for foap)
+training: ml
 autolog: sklearn
+```
+
+`training/foap.yaml`:
+
+```yaml
+# @package _global_
+training: foap
+autolog: none
+filtering: true        # structural-similarity filtering (open-world)
 ```
 
 `training/nn.yaml`:
@@ -75,15 +86,15 @@ devices: auto
 autolog: pytorch
 
 # Sequence windowing.
-seq_len: 64            # flows per window
+seq_len: 4             # flows per window
 stride_pct: 50         # stride as % of window (0-100; 0 clamps to 1)
 val_size: 0.15         # NN-only validation split
 
 # Training loop.
-batch_size: 32
-epochs: 20
-learning_rate: 1e-3
-weight_decay: 1e-4
+batch_size: 128
+epochs: 40
+learning_rate: 1e-4
+weight_decay: 1e-3
 num_workers: 0
 ```
 
@@ -93,41 +104,42 @@ num_workers: 0
 
 ### `config/models/ml/` (classical, sklearn API)
 
-| Option | `params` | Notes |
-|--------|----------|-------|
-| `ml/random_forest` (default) | `n_estimators: 250` | |
-| `ml/decision_tree` | `{}` | |
-| `ml/linear` | `max_iter: 1000` | Logistic regression |
-| `ml/knn` | `n_neighbors: 10` | |
-| `ml/svm` | `{}` | |
-| `ml/xgboost` | `{}` | |
-| `ml/lightgbm` | `{}` | |
+| Option | `params` (defaults) |
+|--------|---------------------|
+| `ml/random_forest` | `n_estimators: 100, max_depth: null, min_samples_split: 2, min_samples_leaf: 1, max_features: sqrt, criterion: gini` |
+| `ml/decision_tree` | `max_depth: null, min_samples_split: 2, min_samples_leaf: 1, criterion: gini` |
+| `ml/linear` | `max_iter: 1000, C: 1.0` (Logistic regression) |
+| `ml/knn` | `n_neighbors: 10, weights: uniform, p: 2` |
+| `ml/svm` | `C: 1.0, kernel: rbf, gamma: scale` |
+| `ml/xgboost` | `n_estimators: 100, max_depth: 6, learning_rate: 0.3, subsample: 1.0, colsample_bytree: 1.0, reg_lambda: 1.0` |
+| `ml/lightgbm` | `n_estimators: 100, learning_rate: 0.1, num_leaves: 31, min_child_samples: 20, subsample: 1.0, colsample_bytree: 1.0` |
 
 `params` are merged over `DEFAULT_PARAMS` in
-`src/models/classical/classifiers.py` before instantiation.
+`src/models/classical/classifiers.py` before instantiation. Every swept
+hyperparam is declared here so Hydra struct-mode overrides work.
 
 ### `config/models/nn/` (neural, sequence models)
 
 | Option | `params` |
 |--------|----------|
 | `nn/cnn1d` | `dropout: 0.2` |
-| `nn/lstm` | `hidden_size: 128, num_layers: 1, dropout: 0.3` |
-| `nn/gru` | `hidden_size: 128, num_layers: 1, dropout: 0.3` |
-| `nn/cnn_lstm` | `lstm_hidden_size: 128, dropout: 0.2` |
+| `nn/lstm` | `hidden_size: 32, num_layers: 1, dropout: 0.2` |
+| `nn/gru` | `hidden_size: 64, num_layers: 1, dropout: 0.1` |
+| `nn/cnn_lstm` | `lstm_hidden_size: 32, dropout: 0.3` |
 
 ### `config/models/foap/default.yaml` (FOAP, open-world)
 
 ```yaml
 name: foap
 params:
-  n_min: 10
-  tau_min: 20.0
-  lam: 1.0
-  delta: 0.5
-  s_min: 0.1
-  s_max: 0.25
-  window: 20.0
-  q_min: 0.5
+  n_min: 26
+  tau_min: 5.0
+  lam: 1.8797194169059896
+  delta: 0.4
+  s_min: 0.08
+  s_max: 0.45
+  window: 5.0
+  q_min: 0.3
 ```
 
 FOAP is evaluated **closed-world** (`predict_scores(...).argmax(1)`, no `-1`).
@@ -251,8 +263,9 @@ git-ignored).
 
 | Value | Effect |
 |-------|--------|
-| `sklearn` (ml/foap) | `mlflow.sklearn.autolog()` |
+| `sklearn` (ml) | `mlflow.sklearn.autolog()` |
 | `pytorch` (nn) | `mlflow.pytorch.autolog()` — also covers PyTorch Lightning |
+| `none` (foap) | no autolog (FOAP's internal models are not logged as a single artifact) |
 | `xgboost` | `mlflow.xgboost.autolog()` |
 | `lightgbm` | `mlflow.lightgbm.autolog()` |
 | `tensorflow` | `mlflow.tensorflow.autolog()` — requires tensorflow installed |
@@ -268,8 +281,8 @@ Unknown flavor → `ValueError`. A flavor whose framework is not installed →
   (`ml`/`nn`/`foap`). Tags: `dataset` (derived from `data_splitting.datasets` or
   `"leave_one_out"`/`"all"`), `framework`.
 - **Metrics:** `accuracy`, `macro_f1`, `weighted_f1`. Holdout logs
-  `train_*`/`test_*` (ml/foap) or `val_*`/`test_*` (nn); CV logs
-  `fold_<i>_*` plus `mean_*`/`std_*`.
+  `train_*`/`val_*`/`test_*` (ml/foap) or `val_*`/`test_*` (nn); CV/LOO log
+  `fold_<name>_*` plus `mean_*`/`std_*`.
 - **Artifacts:** confusion matrix figure (`confusion_matrix.png`) + CSV.
 - **Per-run outputs** in `output/<MODEL_TYPE>/<model_name>/` where
   `MODEL_TYPE` is `ML`, `NN`, or `FOAP`:
