@@ -1,11 +1,11 @@
-# Visualization entry point: compare metrics across MLflow runs.
-# Edit run_ids and metrics, or override on the CLI, e.g.
-#   python visualize.py run_ids=[<id1>,<id2>] metrics=[test_macro_f1,test_accuracy]
+# Visualization entry point: compare metrics across MLflow runs (matched by run name).
+# Edit run_names and metrics, or override on the CLI, e.g.
+#   python visualize.py run_names=[foap-7dadd90a,gru-8b197a5e] metrics=[test_macro_f1]
 tracking_uri: sqlite:///mlflow.db
 experiment_name: net-fingerprinting
 base_output_dir: output
-run_ids: []
-metrics: []
+run_names: ["foap-7dadd90a", "gru-8b197a5e"]
+metrics: ["test_macro_f1"]
 
 hydra:
   job:
