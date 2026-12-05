@@ -50,6 +50,7 @@ Progressive layout so raw data is never mutated:
 - **`train.py`** — training entry point (dispatches `training=ml|nn|foap`).
 - **`main.py`** — data-loading entry point (downloads + parses PCAPs).
 - **`pyproject.toml`** — project metadata + dependencies.
+- **`visualize.py`** — visualization entry point
 
 ## Running MLflow
 

@@ -244,3 +244,4 @@ mlartifacts/
 
 # Lightning checkpoints
 checkpoints/
+/multirun/

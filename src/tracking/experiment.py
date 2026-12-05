@@ -16,6 +16,9 @@ def _enable_autolog(flavor: str) -> None:
 
     ``pytorch`` also covers PyTorch Lightning. ``all`` enables global autolog.
     """
+    if flavor in ("none", "off", ""):
+        return
+
     if flavor == "all":
         mlflow.autolog()
         return
