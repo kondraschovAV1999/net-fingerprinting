@@ -120,7 +120,14 @@ class Runner(ABC):
         cfg = self.config
         mlflow.log_params(_flatten_config(cfg))
         mlflow.log_params({"framework": self.FRAMEWORK})
-        mlflow.set_tags({"dataset": cfg.dataset, "framework": self.FRAMEWORK})
+        ds = cfg.data_splitting
+        if ds.datasets:
+            dataset_label = ",".join(ds.datasets)
+        elif ds.strategy == "leave_one_out":
+            dataset_label = "leave_one_out"
+        else:
+            dataset_label = "all"
+        mlflow.set_tags({"dataset": dataset_label, "framework": self.FRAMEWORK})
         cfg_json = json.loads(json.dumps(asdict(cfg), default=str))
         mlflow.log_dict(cfg_json, "config.json")
 

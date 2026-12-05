@@ -6,15 +6,15 @@ Group project for COSC 760 — network traffic fingerprinting.
 
 Declarative `.yaml` files managed dynamically via [Hydra](https://hydra.cc).
 
-- **`default.yaml`**: shared training entry point (dataset, applications,
-  tracking, output paths). Composes the groups below.
+- **`default.yaml`**: shared training entry point (applications, tracking,
+  output paths). Composes the groups below.
 - **`training/`**: per-type training config — `ml.yaml`, `nn.yaml`, `foap.yaml`
   (device, autolog, training loop).
 - **`models/`**: model selection — `ml/` (classical: random_forest,
   decision_tree, linear, knn, svm, xgboost, lightgbm), `nn/` (cnn1d, lstm, gru,
   cnn_lstm), `foap/` (open-world).
-- **`data_splitting/`**: train/val/test splits, k-fold cross-validation,
-  stratification.
+- **`data_splitting/`**: split strategies — `default` (holdout),
+  `cross_validation` (k-fold), `leave_one_out` (cross-dataset).
 - **`preprocessing/`**: flow-feature extraction presets (`foap`, `basic`,
   `statistical`).
 - **`data_loading/`**: paths, batch/download settings for raw PCAPs.
@@ -36,7 +36,7 @@ Progressive layout so raw data is never mutated:
   sequence models), `foap.py` (open-world).
 - **`preprocessing/`** — `FlowFeatureExtractor` (flow-level features).
 - **`data_splitting/`** — pcap-level `split_by_pcap`, `cross_validate_by_pcap`,
-  filtering.
+  `split_by_dataset`, `leave_one_dataset_out`, filtering.
 - **`evaluation/`** — `compute_metrics` (accuracy/macro-F1/weighted-F1),
   reports, confusion matrix; `neural.py` (Lightning prediction collection).
 - **`tracking/`** — MLflow autolog helpers (`_enable_autolog`).
@@ -59,7 +59,7 @@ the fitted model). The backend is configured in `config/default.yaml`
 # Classical ML (default training type)
 python train.py                              # random_forest
 python train.py models=ml/xgboost
-python train.py data_splitting.n_folds=5     # force cross-validation
+python train.py data_splitting=cross_validation data_splitting.n_folds=5
 
 # Neural (Lightning)
 python train.py training=nn models=nn/gru
@@ -107,28 +107,26 @@ adding new search dimensions.
 ## Cross-dataset evaluation (leave-one-out)
 
 `train.py` can evaluate cross-dataset generalization: train on one set of
-datasets, test on another. Set `data_splitting.dataset_scope=leave_one_out`.
+datasets, test on another. Select the `data_splitting=leave_one_out` strategy.
 
 ```bash
 # Full leave-one-dataset-out: iterate loo_groups (Qom / Tehran / Iraq)
-python train.py training=foap models=foap/default \
-  data_splitting.dataset_scope=leave_one_out
+python train.py data_splitting=leave_one_out
 
 # Fixed direction: train Qom -> test Tehran_2 + Iraq
-python train.py data_splitting.dataset_scope=leave_one_out \
+python train.py data_splitting=leave_one_out \
   data_splitting.train_datasets=[Qom] data_splitting.test_datasets=[Tehran_2,Iraq]
 
-# Tune against cross-dataset macro-F1 (LODO mean fold)
+# Tune against cross-dataset macro-F1 (LOO mean fold)
 python train.py --multirun hydra/sweeper=optuna hyperparams=foap \
-  data_splitting.dataset_scope=leave_one_out
+  data_splitting=leave_one_out
 ```
 
-Fold groups are baked into `DataSplittingConfig` (see
-`src/utils/schema/data_splitting.py`) and overrideable via
-`data_splitting.loo_groups=...` — defaults: `Qom`, `Tehran` =
-`[Tehran_1, Tehran_2]`, `Iraq`. Only datasets present in `combined.csv` produce
-folds; absent groups are skipped with a warning. A fixed
-`train_datasets`/`test_datasets` override runs a single split.
+`loo_groups` maps a fold name → its datasets (defaults `Qom`, `Tehran` =
+`[Tehran_1, Tehran_2]`, `Iraq`), defined in
+`config/data_splitting/leave_one_out.yaml`. Only datasets present in
+`combined.csv` produce folds; absent groups are skipped with a warning. Set
+`train_datasets`/`test_datasets` for a fixed single split.
 
 View the experiment UI:
 
@@ -146,6 +144,6 @@ Notes:
   `confusion_matrix.csv`, `metadata.json`) are written to
   `output/<ML|NN|FOAP>/<model_name>/`.
 - Runs are comparable across types: every run logs `framework` (`ml`/`nn`/
-  `foap`), `dataset`, `model`, and the metrics `accuracy`/`macro_f1`/
-  `weighted_f1`. The autolog flavor is set per training type in
-  `config/training/*.yaml`. See `docs/configuration.md` for the full reference.
+  `foap`), `model`, and the metrics `accuracy`/`macro_f1`/`weighted_f1`.
+  The autolog flavor is set per training type in `config/training/*.yaml`.
+  See `docs/configuration.md` for the full reference.

@@ -70,7 +70,7 @@ def test_foap_runner_lodo(tmp_path):
     pkt = _make_packet_df(datasets=("Qom", "Tehran_2"))
     pkt.to_csv(tmp_path / "packets.csv", index=False)
     cfg = _config(tmp_path)
-    cfg.data_splitting.dataset_scope = "leave_one_out"
+    cfg.data_splitting.strategy = "leave_one_out"
     data = load_flow_data(cfg)
     runner = FOAPRunner(cfg, model_factory=lambda: FOAP(n_min=3, tau_min=0.0))
     result = runner.run(data)

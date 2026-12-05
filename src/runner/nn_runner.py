@@ -6,7 +6,11 @@ import pandas as pd
 import pytorch_lightning as pl
 
 from data.flow_data import FlowData
-from data_splitting.split import leave_one_dataset_out, split_by_dataset
+from data_splitting.split import (
+    cross_validate_by_pcap,
+    leave_one_dataset_out,
+    split_by_dataset,
+)
 from evaluation.neural import evaluate_splits
 from runner.runner import RunResult, Runner, mlflow_run
 from utils.Lightning.LightningDataModule import SequenceDataModule
@@ -24,20 +28,20 @@ class NNRunner(Runner):
     def run(self, data: FlowData) -> RunResult:
         cfg = self.config
         ds = cfg.data_splitting
-        if (
-            ds.dataset_scope == "leave_one_out"
-            and ds.test_datasets is None
-            and ds.train_datasets is None
-        ):
-            folds = leave_one_dataset_out(data.flow_meta, ds.loo_groups)
-            return self._run_lodo(data, folds)
-
-        train_idx = test_idx = None
-        if ds.dataset_scope == "leave_one_out":
+        if ds.strategy == "leave_one_out":
+            if ds.test_datasets is None and ds.train_datasets is None:
+                return self._run_folds(
+                    data, leave_one_dataset_out(data.flow_meta, ds.loo_groups)
+                )
             train_idx, test_idx = split_by_dataset(
                 data.flow_meta, ds.train_datasets, ds.test_datasets
             )
-        return self._run_single(data, train_idx, test_idx)
+            return self._run_single(data, train_idx, test_idx)
+        if ds.strategy == "cross_validation":
+            return self._run_folds(
+                data, cross_validate_by_pcap(data.flow_meta, ds.n_folds, ds.seed)
+            )
+        return self._run_single(data, None, None)
 
     def _run_single(self, data, train_idx, test_idx) -> RunResult:
         cfg = self.config
@@ -76,7 +80,7 @@ class NNRunner(Runner):
             )
         return RunResult(metrics=out, y_true=yt_test, y_pred=yp_test)
 
-    def _run_lodo(self, data, folds) -> RunResult:
+    def _run_folds(self, data, folds) -> RunResult:
         cfg = self.config
         per_fold = []
         rows = []

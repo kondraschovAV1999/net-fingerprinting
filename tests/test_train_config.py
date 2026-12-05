@@ -3,7 +3,6 @@ from utils.schema.train import TrainConfig
 
 def test_train_config_defaults():
     cfg = TrainConfig()
-    assert cfg.dataset == "Qom"
     assert cfg.models.name == "random_forest"
     assert cfg.models.params == {}
     assert cfg.zero_division == 0

@@ -80,48 +80,12 @@ def test_single_pcap_app_dropped():
     assert len(test) == 0
 
 
-def test_per_dataset_scope():
-    rows = []
-    for ds in ("Qom", "Iraq"):
-        for i in range(4):
-            rows.append(
-                {
-                    "file_source": f"{ds}-{i}.pcap",
-                    "application": "A",
-                    "capture_timestamp": 1000 + i,
-                    "dataset_name": ds,
-                }
-            )
-    meta = pd.DataFrame(rows)
-    train, test = split_by_pcap(meta, dataset_scope="per_dataset")
-
-    qom_test = {
-        meta.iloc[i]["file_source"]
-        for i in test
-        if meta.iloc[i]["dataset_name"] == "Qom"
-    }
-    assert qom_test == {"Qom-3.pcap"}
-
-
-def test_per_dataset_scope_requires_dataset_column():
-    meta = _flow_meta(apps=("A",), pcaps_per_app=4, flows_per_pcap=1).drop(
-        columns="dataset_name"
-    )
-    with pytest.raises(ValueError, match="dataset_name"):
-        split_by_pcap(meta, dataset_scope="per_dataset")
-
-
 def test_invalid_test_size():
     meta = _flow_meta(apps=("A",), pcaps_per_app=4, flows_per_pcap=1)
     with pytest.raises(ValueError):
         split_by_pcap(meta, test_size=1.5)
     with pytest.raises(ValueError):
         split_by_pcap(meta, test_size=0.0)
-
-
-def test_invalid_scope():
-    with pytest.raises(ValueError):
-        split_by_pcap(_flow_meta(), dataset_scope="nope")
 
 
 def _meta_varying(apps_pcaps, flows_per_pcap=2):
@@ -141,7 +105,7 @@ def _meta_varying(apps_pcaps, flows_per_pcap=2):
     return pd.DataFrame(rows)
 
 
-def test_min_pcaps_per_app_combined():
+def test_min_pcaps_per_app():
     meta = _meta_varying({"A": 3, "B": 6})
     assert min_pcaps_per_app(meta) == 3
 

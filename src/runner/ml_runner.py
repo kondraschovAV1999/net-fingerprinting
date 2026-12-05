@@ -31,7 +31,7 @@ class MLRunner(Runner):
         out_dir.mkdir(parents=True, exist_ok=True)
 
         ds = self.config.data_splitting
-        if ds.dataset_scope == "leave_one_out":
+        if ds.strategy == "leave_one_out":
             if ds.train_datasets is not None or ds.test_datasets is not None:
                 train_idx, test_idx = split_by_dataset(
                     data.flow_meta, ds.train_datasets, ds.test_datasets
@@ -42,15 +42,11 @@ class MLRunner(Runner):
             else:
                 folds = leave_one_dataset_out(data.flow_meta, ds.loo_groups)
                 rows, y_true, y_pred = self._run_cv(data, le, y_enc, folds)
-        elif ds.n_folds is not None:
-            folds = cross_validate_by_pcap(
-                data.flow_meta, ds.n_folds, ds.dataset_scope, ds.seed
-            )
+        elif ds.strategy == "cross_validation":
+            folds = cross_validate_by_pcap(data.flow_meta, ds.n_folds, ds.seed)
             rows, y_true, y_pred = self._run_cv(data, le, y_enc, folds)
         else:
-            train_idx, test_idx = split_by_pcap(
-                data.flow_meta, ds.test_size, ds.dataset_scope
-            )
+            train_idx, test_idx = split_by_pcap(data.flow_meta, ds.test_size)
             rows, y_true, y_pred = self._run_holdout(
                 data, le, y_enc, train_idx, test_idx
             )

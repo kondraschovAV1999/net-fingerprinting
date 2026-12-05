@@ -10,7 +10,6 @@ from utils.schema.preprocessing import PreprocessingConfig
 
 @dataclass
 class NNTrainConfig:
-    dataset: str = "Qom"
     models: ModelSpec = field(default_factory=lambda: ModelSpec(name="cnn1d"))
     data_splitting: DataSplittingConfig = field(default_factory=DataSplittingConfig)
     preprocessing: PreprocessingConfig = field(default_factory=PreprocessingConfig)

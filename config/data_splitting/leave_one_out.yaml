@@ -1,0 +1,19 @@
+# Cross-dataset leave-one-out. Each loo_groups key is a fold: its datasets
+# are the test set, everything else trains. Groups absent from the data are
+# skipped (warning).
+#
+# datasets: which datasets to load from combined.csv. null = all datasets.
+datasets: null
+
+strategy: leave_one_out
+
+loo_groups:
+  Qom: [Qom]
+  Tehran: [Tehran_1, Tehran_2]
+  Iraq: [Iraq]
+
+seed: 42
+
+# Fixed direction (single split) instead of iterating loo_groups — uncomment:
+# train_datasets: [Qom]
+# test_datasets: [Tehran_2, Iraq]

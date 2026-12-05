@@ -10,8 +10,12 @@ def test_default_loo_groups_baked():
     }
 
 
-def test_dataset_scope_default_combined():
-    assert DataSplittingConfig().dataset_scope == "combined"
+def test_strategy_default():
+    assert DataSplittingConfig().strategy == "default"
+
+
+def test_datasets_default_none():
+    assert DataSplittingConfig().datasets is None
 
 
 def test_fixed_direction_defaults_none():

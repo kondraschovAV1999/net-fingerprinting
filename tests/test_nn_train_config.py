@@ -3,7 +3,6 @@ from utils.schema.nn_train import NNTrainConfig
 
 def test_defaults():
     cfg = NNTrainConfig()
-    assert cfg.dataset == "Qom"
     assert cfg.models.name == "cnn1d"
     assert cfg.seq_len == 64
     assert cfg.stride_pct == 50

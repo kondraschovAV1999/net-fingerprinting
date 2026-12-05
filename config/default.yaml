@@ -8,7 +8,6 @@ defaults:
   - _self_
 
 # Shared across ml / nn / foap.
-dataset: Qom
 #applications: ["Youtube", "Spotify", "Google Drive", "Instagram", "Google Play Store",  "Google Chrome", "Perplexity","Copilot", "Microsoft Edge", "Opera Mini", "Skype", "Telegram", "Whatsapp Messenger", "Eitaa", "Gmail", "Email"]
 applications: [ "Gmail", "Google Drive", "Telegram", "Copilot", "Youtube", "Spotify"]
 #max_pcaps_per_app: null

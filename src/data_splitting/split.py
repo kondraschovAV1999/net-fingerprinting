@@ -86,36 +86,23 @@ def _split_pcaps(pcaps: np.ndarray, test_size: float) -> tuple[np.ndarray, np.nd
 def split_by_pcap(
     flow_meta: pd.DataFrame,
     test_size: float = 0.15,
-    dataset_scope: str = "combined",
 ) -> tuple[np.ndarray, np.ndarray]:
     """Return ``(train_idx, test_idx)`` positional indices into ``flow_meta``.
 
     ``flow_meta`` must have columns ``file_source``, ``application`` and
-    ``capture_timestamp``. With ``dataset_scope="per_dataset"``, a
-    ``dataset_name`` column is also required and splitting is performed
-    independently within each ``(dataset_name, application)`` group.
-
-    Groups with fewer than 2 PCAPs are dropped from both splits.
+    ``capture_timestamp``. Splitting is chronological within each
+    ``application`` group. Groups with fewer than 2 PCAPs are dropped.
     """
     required = {"file_source", "application", "capture_timestamp"}
     missing = required - set(flow_meta.columns)
     if missing:
         raise ValueError(f"Missing columns: {missing}")
 
-    if dataset_scope not in {"combined", "per_dataset"}:
-        raise ValueError(f"Unknown dataset_scope {dataset_scope!r}")
-
-    if dataset_scope == "per_dataset" and "dataset_name" not in flow_meta.columns:
-        raise ValueError("dataset_scope='per_dataset' requires a 'dataset_name' column")
-
     if not (0.0 < test_size < 1.0):
         raise ValueError("test_size must be a fraction in (0, 1)")
 
     group_cols = ["application"]
     pcap_cols = ["file_source", "application", "capture_timestamp"]
-    if dataset_scope == "per_dataset":
-        group_cols = ["dataset_name", "application"]
-        pcap_cols = ["dataset_name"] + pcap_cols
 
     pcap_df = flow_meta[pcap_cols].drop_duplicates(subset="file_source")
 
@@ -149,12 +136,8 @@ def split_by_pcap(
     )
 
 
-def min_pcaps_per_app(flow_meta: pd.DataFrame, dataset_scope: str = "combined") -> int:
-    """Return the smallest number of pcaps across applications.
-
-    With ``dataset_scope="per_dataset"``, the minimum is computed over
-    ``(dataset_name, application)`` groups instead.
-    """
+def min_pcaps_per_app(flow_meta: pd.DataFrame) -> int:
+    """Return the smallest number of pcaps across applications."""
     required = {"file_source", "application"}
     missing = required - set(flow_meta.columns)
     if missing:
@@ -162,15 +145,6 @@ def min_pcaps_per_app(flow_meta: pd.DataFrame, dataset_scope: str = "combined") 
 
     group_cols = ["application"]
     pcap_cols = ["file_source", "application"]
-    if dataset_scope == "per_dataset":
-        if "dataset_name" not in flow_meta.columns:
-            raise ValueError(
-                "dataset_scope='per_dataset' requires a 'dataset_name' column"
-            )
-        group_cols = ["dataset_name", "application"]
-        pcap_cols = ["file_source", "dataset_name", "application"]
-    elif dataset_scope != "combined":
-        raise ValueError(f"Unknown dataset_scope {dataset_scope!r}")
 
     counts = (
         flow_meta[pcap_cols]
@@ -186,7 +160,6 @@ def min_pcaps_per_app(flow_meta: pd.DataFrame, dataset_scope: str = "combined") 
 def cross_validate_by_pcap(
     flow_meta: pd.DataFrame,
     n_folds: int,
-    dataset_scope: str = "combined",
     seed: int = 42,
 ) -> list[tuple[str, np.ndarray, np.ndarray]]:
     """Return one ``(name, train_idx, test_idx)`` triple per CV fold.
@@ -200,13 +173,10 @@ def cross_validate_by_pcap(
     if missing:
         raise ValueError(f"Missing columns: {missing}")
 
-    if dataset_scope not in {"combined", "per_dataset"}:
-        raise ValueError(f"Unknown dataset_scope {dataset_scope!r}")
-
     if not isinstance(n_folds, int) or n_folds < 2:
         raise ValueError("n_folds must be an integer >= 2")
 
-    smallest = min_pcaps_per_app(flow_meta, dataset_scope)
+    smallest = min_pcaps_per_app(flow_meta)
     if n_folds > smallest:
         raise ValueError(
             f"n_folds={n_folds} exceeds the smallest per-application pcap count "
@@ -215,13 +185,6 @@ def cross_validate_by_pcap(
 
     pcap_cols = ["file_source", "application"]
     stratify_cols = ["application"]
-    if dataset_scope == "per_dataset":
-        if "dataset_name" not in flow_meta.columns:
-            raise ValueError(
-                "dataset_scope='per_dataset' requires a 'dataset_name' column"
-            )
-        pcap_cols = ["file_source", "dataset_name", "application"]
-        stratify_cols = ["dataset_name", "application"]
 
     pcap_df = flow_meta[pcap_cols].drop_duplicates(subset="file_source")
     pcap_ids = pcap_df["file_source"].to_numpy()

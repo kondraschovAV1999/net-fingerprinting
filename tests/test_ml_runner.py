@@ -39,9 +39,12 @@ def _make_packet_df(datasets=("Qom",)):
 
 
 def _config(tmp_path, n_folds=None):
+    strategy = "cross_validation" if n_folds is not None else "default"
     return TrainConfig(
         models=ModelSpec(name="decision_tree"),
-        data_splitting=DataSplittingConfig(n_folds=n_folds, test_size=0.5),
+        data_splitting=DataSplittingConfig(
+            strategy=strategy, n_folds=n_folds, test_size=0.5
+        ),
         preprocessing=PreprocessingConfig(feature_config="basic"),
         combined_csv=str(tmp_path / "packets.csv"),
         base_output_folder=str(tmp_path / "out"),
@@ -83,7 +86,7 @@ def test_ml_runner_lodo(tmp_path):
     pkt = _make_packet_df(datasets=("Qom", "Tehran_2"))
     pkt.to_csv(tmp_path / "packets.csv", index=False)
     cfg = _config(tmp_path)
-    cfg.data_splitting.dataset_scope = "leave_one_out"
+    cfg.data_splitting.strategy = "leave_one_out"
     data = load_flow_data(cfg)
     runner = MLRunner(cfg, model_factory=lambda: build_classifier("decision_tree", {}))
     result = runner.run(data)

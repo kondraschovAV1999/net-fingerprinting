@@ -102,16 +102,10 @@ class SequenceDataModule(pl.LightningDataModule):
         if self._outer_train is not None and self._outer_test is not None:
             train_idx = self._outer_train
             test_idx = self._outer_test
-            val_scope = "combined"
         else:
-            train_idx, test_idx = split_by_pcap(
-                flow_meta,
-                cfg.data_splitting.test_size,
-                cfg.data_splitting.dataset_scope,
-            )
-            val_scope = cfg.data_splitting.dataset_scope
+            train_idx, test_idx = split_by_pcap(flow_meta, cfg.data_splitting.test_size)
         sub = flow_meta.iloc[train_idx].reset_index(drop=True)
-        tr_rel, val_rel = split_by_pcap(sub, cfg.val_size, val_scope)
+        tr_rel, val_rel = split_by_pcap(sub, cfg.val_size)
         val_idx = train_idx[val_rel]
         train_idx = train_idx[tr_rel]
 

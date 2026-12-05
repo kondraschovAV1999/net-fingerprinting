@@ -14,7 +14,7 @@ def test_flatten_config_dot_keys():
         models=ModelSpec(name="foap", params={"n_min": 5, "tau_min": 20.0})
     )
     flat = _flatten_config(cfg)
-    assert flat["dataset"] == "Qom"
+    assert flat["data_splitting.strategy"] == "default"
     assert flat["models.name"] == "foap"
     assert flat["models.params.n_min"] == "5"
     assert flat["models.params.tau_min"] == "20.0"

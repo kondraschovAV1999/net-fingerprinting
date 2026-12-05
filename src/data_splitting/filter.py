@@ -23,6 +23,19 @@ def filter_applications(
     ].copy()
 
 
+def filter_datasets(
+    pkt_df: pd.DataFrame, datasets: Optional[list[str]]
+) -> pd.DataFrame:
+    """Keep only rows whose ``dataset_name`` is in ``datasets``.
+
+    ``None`` or an empty list keeps all rows.
+    """
+    if not datasets:
+        return pkt_df
+    wanted = {d.strip() for d in datasets}
+    return pkt_df[pkt_df["dataset_name"].astype(str).str.strip().isin(wanted)].copy()
+
+
 def cap_pcaps_per_app(
     pkt_df: pd.DataFrame, max_pcaps_per_app: Optional[int]
 ) -> pd.DataFrame:

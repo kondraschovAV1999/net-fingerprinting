@@ -1,0 +1,11 @@
+# K-fold cross-validation (StratifiedGroupKFold, pcap-level groups).
+#
+# datasets: which datasets to load from combined.csv. null = all datasets.
+datasets: null
+
+strategy: cross_validation
+
+# n_folds: number of CV folds (>= 2, <= smallest per-app pcap count).
+n_folds: 4
+
+seed: 42

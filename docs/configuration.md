@@ -43,7 +43,6 @@ defaults:
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `dataset` | `Qom` | Dataset name; recorded as MLflow param and in `metadata.json` |
 | `applications` | `[]` | Restrict training to these applications (case-insensitive); `[]` = all |
 | `max_pcaps_per_app` | `null` | Cap pcaps per application (oldest first); `null` = no limit |
 | `combined_csv` | `data/processed/combined.csv` | Input file (output of the `main.py` pipeline) |
@@ -135,14 +134,34 @@ FOAP is evaluated **closed-world** (`predict_scores(...).argmax(1)`, no `-1`).
 
 ---
 
-## Data splitting — `config/data_splitting/default.yaml`
+## Data splitting — `config/data_splitting/`
+
+Three split strategies, selected via the `data_splitting` group:
+
+| File | `strategy` | Splits |
+|------|-----------|--------|
+| `default` | `default` | Holdout: chronologically within each application by `test_size` |
+| `cross_validation` | `cross_validation` | K-fold `StratifiedGroupKFold` (pcap groups) by `n_folds` |
+| `leave_one_out` | `leave_one_out` | Cross-dataset: iterate `loo_groups` (or fixed via `train_datasets`/`test_datasets`) |
 
 | Key | Default | Description |
 |-----|---------|-------------|
-| `test_size` | `0.15` | Fraction of pcaps held out (newest) when `n_folds` is `null` |
-| `n_folds` | `3` | `null` = single holdout split; `N` = N-fold StratifiedGroupKFold |
+| `datasets` | `null` | Which datasets to load from `combined.csv`; `null` = all, e.g. `[Qom, Tehran_2]` |
+| `strategy` | `default` | `default` \| `cross_validation` \| `leave_one_out` |
+| `test_size` | `0.15` | Fraction of pcaps held out (newest) for the `default` strategy |
+| `n_folds` | `null` | Number of CV folds (`>= 2`) for `cross_validation` |
 | `seed` | `42` | Random seed for CV fold shuffling |
-| `dataset_scope` | `combined` | `combined` = split across datasets together; `per_dataset` = within each `(dataset, application)` |
+| `loo_groups` | `{Qom, Tehran: [Tehran_1, Tehran_2], Iraq}` | Fold name → its datasets (test set) for `leave_one_out` |
+| `train_datasets` / `test_datasets` | `null` | Fixed direction for `leave_one_out` (train/test dataset lists) |
+
+```bash
+python train.py                                            # all datasets, holdout
+python train.py data_splitting.datasets=[Qom]              # single dataset
+python train.py data_splitting=cross_validation data_splitting.datasets=[Qom]
+python train.py data_splitting=leave_one_out               # full LOO
+python train.py data_splitting=leave_one_out \
+  data_splitting.train_datasets=[Qom] data_splitting.test_datasets=[Tehran_2,Iraq]
+```
 
 ## Preprocessing — `config/preprocessing/default.yaml`
 
@@ -183,7 +202,6 @@ Used by `python main.py` to download and parse PCAPs.
 ```python
 @dataclass
 class TrainConfig:
-    dataset: str = "Qom"
     models: ModelSpec = field(default_factory=lambda: ModelSpec(name="random_forest"))
     data_splitting: DataSplittingConfig = field(default_factory=DataSplittingConfig)
     preprocessing: PreprocessingConfig = field(default_factory=PreprocessingConfig)
@@ -193,7 +211,9 @@ class TrainConfig:
     combined_csv: str = "data/processed/combined.csv"
     base_output_folder: str = "output"
     tracking_uri: str = "sqlite:///mlflow.db"
+    experiment_name: str = "net-fingerprinting"
     autolog: str = "sklearn"
+    objective: str = "macro_f1"
 ```
 
 `ModelSpec` is `name: str` + `params: dict[str, Any] = {}`.
@@ -242,8 +262,10 @@ Unknown flavor → `ValueError`. A flavor whose framework is not installed →
 
 ### What is logged
 
-- **Params:** `dataset`, `model`, `seed`, `test_size`, `n_folds` (`""` when
-  `None`), `applications` (comma-joined), `framework` (`ml`/`nn`/`foap`).
+- **Params:** full flattened config (dot-notation, e.g. `models.params.n_min`,
+  `data_splitting.strategy`, `learning_rate`), plus `framework`
+  (`ml`/`nn`/`foap`). Tags: `dataset` (derived from `data_splitting.datasets` or
+  `"leave_one_out"`/`"all"`), `framework`.
 - **Metrics:** `accuracy`, `macro_f1`, `weighted_f1`. Holdout logs
   `train_*`/`test_*` (ml/foap) or `val_*`/`test_*` (nn); CV logs
   `fold_<i>_*` plus `mean_*`/`std_*`.

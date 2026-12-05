@@ -82,7 +82,7 @@ def test_nn_runner_lodo(tmp_path):
     pkt = _make_packet_df(datasets=("Qom", "Tehran_2"))
     pkt.to_csv(tmp_path / "packets.csv", index=False)
     cfg = _config(tmp_path)
-    cfg.data_splitting.dataset_scope = "leave_one_out"
+    cfg.data_splitting.strategy = "leave_one_out"
     data = load_flow_data(cfg)
     runner = NNRunner(
         cfg,
