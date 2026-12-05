@@ -20,7 +20,7 @@ def test_run_raises_on_empty_metrics():
 def test_run_writes_figures(monkeypatch, tmp_path):
     import visualization.pipeline as pipe
 
-    df = pd.DataFrame({"run_name": ["A-1"], "test_accuracy": [0.9]})
+    df = pd.DataFrame({"model": ["foap"], "test_accuracy": [0.9]})
     monkeypatch.setattr(pipe, "fetch_runs", lambda uri, exp, names, metrics: df)
 
     written = []

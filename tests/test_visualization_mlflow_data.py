@@ -46,8 +46,12 @@ def _patch(monkeypatch, client):
 def test_fetch_runs_builds_dataframe(monkeypatch):
     client = _FakeClient(
         {
-            "A-1": [_FakeRun("A-1", {"test_accuracy": 0.9, "test_macro_f1": 0.8})],
-            "B-2": [_FakeRun("B-2", {"test_accuracy": 0.85, "test_macro_f1": 0.75})],
+            "foap-aaa": [
+                _FakeRun("foap-aaa", {"test_accuracy": 0.9, "test_macro_f1": 0.8})
+            ],
+            "gru-bbb": [
+                _FakeRun("gru-bbb", {"test_accuracy": 0.85, "test_macro_f1": 0.75})
+            ],
         }
     )
     _patch(monkeypatch, client)
@@ -55,35 +59,35 @@ def test_fetch_runs_builds_dataframe(monkeypatch):
     df = fetch_runs(
         "sqlite:///x",
         "net-fingerprinting",
-        ["A-1", "B-2"],
+        ["foap-aaa", "gru-bbb"],
         ["test_accuracy", "test_macro_f1"],
     )
 
-    assert list(df.columns) == ["run_name", "test_accuracy", "test_macro_f1"]
-    assert df["run_name"].tolist() == ["A-1", "B-2"]
+    assert list(df.columns) == ["model", "test_accuracy", "test_macro_f1"]
+    assert df["model"].tolist() == ["foap", "gru"]
     assert df.loc[0, "test_accuracy"] == 0.9
     assert df.loc[1, "test_macro_f1"] == 0.75
 
 
 def test_fetch_runs_skips_missing_run(monkeypatch):
-    client = _FakeClient({"A-1": [_FakeRun("A-1", {"test_accuracy": 0.9})]})
+    client = _FakeClient({"foap-aaa": [_FakeRun("foap-aaa", {"test_accuracy": 0.9})]})
     _patch(monkeypatch, client)
 
     df = fetch_runs(
-        "sqlite:///x", "net-fingerprinting", ["A-1", "missing"], ["test_accuracy"]
+        "sqlite:///x", "net-fingerprinting", ["foap-aaa", "missing"], ["test_accuracy"]
     )
 
-    assert df["run_name"].tolist() == ["A-1"]
+    assert df["model"].tolist() == ["foap"]
 
 
 def test_fetch_runs_missing_metric_is_nan(monkeypatch):
-    client = _FakeClient({"A-1": [_FakeRun("A-1", {"test_accuracy": 0.9})]})
+    client = _FakeClient({"foap-aaa": [_FakeRun("foap-aaa", {"test_accuracy": 0.9})]})
     _patch(monkeypatch, client)
 
     df = fetch_runs(
         "sqlite:///x",
         "net-fingerprinting",
-        ["A-1"],
+        ["foap-aaa"],
         ["test_accuracy", "test_macro_f1"],
     )
 
@@ -94,17 +98,37 @@ def test_fetch_runs_missing_metric_is_nan(monkeypatch):
 def test_fetch_runs_uses_first_match_on_duplicate(monkeypatch):
     client = _FakeClient(
         {
-            "A-1": [
-                _FakeRun("A-1", {"test_accuracy": 0.9}),
-                _FakeRun("A-1", {"test_accuracy": 0.7}),
+            "foap-aaa": [
+                _FakeRun("foap-aaa", {"test_accuracy": 0.9}),
+                _FakeRun("foap-aaa", {"test_accuracy": 0.7}),
             ]
         }
     )
     _patch(monkeypatch, client)
 
-    df = fetch_runs("sqlite:///x", "net-fingerprinting", ["A-1"], ["test_accuracy"])
+    df = fetch_runs(
+        "sqlite:///x", "net-fingerprinting", ["foap-aaa"], ["test_accuracy"]
+    )
 
     assert df["test_accuracy"].tolist() == [0.9]
+
+
+def test_fetch_runs_raises_on_duplicate_model_names(monkeypatch):
+    client = _FakeClient(
+        {
+            "foap-aaa": [_FakeRun("foap-aaa", {"test_accuracy": 0.9})],
+            "foap-bbb": [_FakeRun("foap-bbb", {"test_accuracy": 0.8})],
+        }
+    )
+    _patch(monkeypatch, client)
+
+    with pytest.raises(ValueError):
+        fetch_runs(
+            "sqlite:///x",
+            "net-fingerprinting",
+            ["foap-aaa", "foap-bbb"],
+            ["test_accuracy"],
+        )
 
 
 def test_fetch_runs_raises_on_missing_experiment(monkeypatch):
@@ -118,4 +142,4 @@ def test_fetch_runs_raises_on_missing_experiment(monkeypatch):
     monkeypatch.setattr(mod.mlflow, "set_tracking_uri", lambda uri: None)
 
     with pytest.raises(ValueError):
-        fetch_runs("sqlite:///x", "nope", ["A-1"], ["test_accuracy"])
+        fetch_runs("sqlite:///x", "nope", ["foap-aaa"], ["test_accuracy"])

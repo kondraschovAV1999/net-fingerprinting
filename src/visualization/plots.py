@@ -18,7 +18,7 @@ def bar_chart(df: pd.DataFrame, metric: str, out_path: Path) -> Path:
     """Render one bar chart for ``metric`` and save it as a PDF."""
     apply_ieee_style()
 
-    data = df[["run_name", metric]].dropna().reset_index(drop=True)
+    data = df[["model", metric]].dropna().reset_index(drop=True)
     if data.empty:
         raise ValueError(f"No runs have a value for metric {metric!r}")
 
@@ -30,7 +30,7 @@ def bar_chart(df: pd.DataFrame, metric: str, out_path: Path) -> Path:
     ax.bar(x, values, width=0.6, color=IEEE_PALETTE[0])
     ax.set_xticks(x)
     ax.set_xticklabels(
-        data["run_name"].tolist(), rotation=45, ha="right", rotation_mode="anchor"
+        data["model"].tolist(), rotation=45, ha="right", rotation_mode="anchor"
     )
     ax.set_ylabel(metric)
     ax.set_ylim(0, top)

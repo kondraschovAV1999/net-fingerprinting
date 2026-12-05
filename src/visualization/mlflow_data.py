@@ -17,7 +17,7 @@ def fetch_runs(
     run_names: list[str],
     metrics: list[str],
 ) -> pd.DataFrame:
-    """Return a DataFrame of run names + metric values for the given run names."""
+    """Return a DataFrame of model names + metric values for the given run names."""
     mlflow.set_tracking_uri(tracking_uri)
     client = MlflowClient()
 
@@ -30,7 +30,6 @@ def fetch_runs(
         runs = client.search_runs(
             experiment_ids=[experiment.experiment_id],
             filter_string=f"attributes.run_name = '{name}'",
-
         )
         if not runs:
             logger.warning("Skipping run %s: not found", name)
@@ -39,7 +38,8 @@ def fetch_runs(
             logger.warning("Multiple runs named %s; using the first match", name)
 
         run = runs[0]
-        row: dict = {"run_name": run.info.run_name or name}
+        full_name = run.info.run_name or name
+        row: dict = {"model": full_name.split("-")[0]}
         for metric in metrics:
             value = run.data.metrics.get(metric)
             if value is None:
@@ -47,4 +47,8 @@ def fetch_runs(
             row[metric] = float(value) if value is not None else None
         rows.append(row)
 
-    return pd.DataFrame(rows, columns=["run_name", *metrics])
+    df = pd.DataFrame(rows, columns=["model", *metrics])
+    duplicated = df["model"][df["model"].duplicated()].unique().tolist()
+    if duplicated:
+        raise ValueError(f"Duplicate model names after stripping hash: {duplicated}")
+    return df
