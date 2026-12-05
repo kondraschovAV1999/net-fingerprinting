@@ -1,0 +1,12 @@
+# Visualization entry point: compare metrics across MLflow runs.
+# Edit run_ids and metrics, or override on the CLI, e.g.
+#   python visualize.py run_ids=[<id1>,<id2>] metrics=[test_macro_f1,test_accuracy]
+tracking_uri: sqlite:///mlflow.db
+experiment_name: net-fingerprinting
+base_output_dir: output
+run_ids: []
+metrics: []
+
+hydra:
+  job:
+    chdir: false
