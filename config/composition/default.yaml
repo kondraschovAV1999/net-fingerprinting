@@ -1,0 +1,80 @@
+# Concurrent application composition analysis (RQ4).
+#
+# Every session ran 3 apps at the same time, each on its own phone sharing one
+# link. A test flow's "co-runners" are the other apps in its session. Results
+# are grouped by whether a co-runner from each app group was present.
+
+# Run the composition breakdown after training (wired into train.py separately).
+enabled: false
+
+# App groups, built from the categories in Table A1 of the dataset's
+# DetailedDescription.pdf (Mendeley 23v73hh7r5). Matching is case-insensitive.
+# Apps not listed fall into default_group.
+app_groups:
+  browser: [Google Chrome, Microsoft Edge, Opera Mini, Copilot, Perplexity]  # Browser + AI_Chat
+  communication: [Skype, Telegram, Whatsapp Messenger, Eitaa, Gmail, Email]  # Communication
+  streaming: [Youtube, Filimo, Radio Javan, Spotify]  # Entertainment + Music & Audio
+  social: [LinkedIn, Instagram, Facebook, Facebook Lite]  # Social
+  cloud_store: [Google Drive, OneDrive, Google Play Store, Bazaar]  # Cloud Storage + Android app market
+# Education, Multifunctional, Crypto Marketing, Game, Maps & navigation,
+# Photography, Shopping.
+default_group: other
+
+# Session roster: every app in each capture session, including apps not
+# selected for training. Keyed by archive name; matched to flows on
+# (dataset_name, capture_timestamp). Source: archive listings, which match
+# Table A3 of DetailedDescription.pdf.
+sessions:
+  Qom-01: {dataset: Qom, capture_timestamp: 1711364914, apps: [Copilot, Google Chrome, Google Drive]}
+  Qom-02: {dataset: Qom, capture_timestamp: 1711439378, apps: [Microsoft Edge, OneDrive, Perplexity]}
+  Qom-03: {dataset: Qom, capture_timestamp: 1711441887, apps: [Duolingo, Eitaa, Opera Mini]}
+  Qom-04: {dataset: Qom, capture_timestamp: 1711611746, apps: [Elsa Speak, Gmail, Skype]}
+  Qom-05: {dataset: Qom, capture_timestamp: 1711613472, apps: [Email, Filimo, Mencherz]}
+  Qom-06: {dataset: Qom, capture_timestamp: 1711615090, apps: [Google Maps, Rubika, Snapp]}
+  Qom-07: {dataset: Qom, capture_timestamp: 1711616755, apps: [Canva, Neshan, Opera Mini]}
+  Qom-08: {dataset: Qom, capture_timestamp: 1711697283, apps: [Bazaar, Digikala, LinkedIn]}
+  Qom-09: {dataset: Qom, capture_timestamp: 1711700161, apps: [Alibaba.com, Copilot, Eitaa]}
+  Qom-10: {dataset: Qom, capture_timestamp: 1711701944, apps: [Google Chrome, Perplexity, Torob]}
+  Qom-11: {dataset: Qom, capture_timestamp: 1711705487, apps: [Elsa Speak, Filimo, Microsoft Edge]}
+  Qom-12: {dataset: Qom, capture_timestamp: 1712035298, apps: [Eitaa, Skype, Telegram]}
+  Qom-13: {dataset: Qom, capture_timestamp: 1712045358, apps: [Clash of Clans, Telegram, Youtube]}
+  Qom-14: {dataset: Qom, capture_timestamp: 1712823656, apps: [Elsa Speak, Filimo, Microsoft Edge]}
+  Qom-15: {dataset: Qom, capture_timestamp: 1712825773, apps: [Gmail, Google Drive, Mencherz]}
+  Qom-16: {dataset: Qom, capture_timestamp: 1712910913, apps: [Email, OneDrive, Skype]}
+  Qom-17: {dataset: Qom, capture_timestamp: 1712912334, apps: [Canva, Google Maps, Neshan]}
+  Qom-18: {dataset: Qom, capture_timestamp: 1712914279, apps: [Alibaba.com, LinkedIn, Rubika]}
+  Qom-19: {dataset: Qom, capture_timestamp: 1713016476, apps: [Digikala, Duolingo, Snapp]}
+  Qom-20: {dataset: Qom, capture_timestamp: 1713018568, apps: [Google Chrome, LinkedIn, Torob]}
+  Qom-21: {dataset: Qom, capture_timestamp: 1713021151, apps: [Copilot, Filimo, Skype]}
+  Qom-22: {dataset: Qom, capture_timestamp: 1713191301, apps: [Radio Javan, Spotify, Youtube]}
+  Qom-23: {dataset: Qom, capture_timestamp: 1713195007, apps: [Facebook, Google Play Store, Instagram]}
+  Qom-24: {dataset: Qom, capture_timestamp: 1713196474, apps: [Google Play Store, Radio Javan, Telegram]}
+  Qom-25: {dataset: Qom, capture_timestamp: 1713281530, apps: [Google Drive, Opera Mini, Perplexity]}
+  Qom-26: {dataset: Qom, capture_timestamp: 1713282837, apps: [Duolingo, Gmail, OneDrive]}
+  Qom-27: {dataset: Qom, capture_timestamp: 1713892787, apps: [Clash of Clans, Email, Snapp]}
+  Qom-28: {dataset: Qom, capture_timestamp: 1713894612, apps: [Google Maps, Radio Javan, Youtube]}
+  Qom-29: {dataset: Qom, capture_timestamp: 1714104153, apps: [Clash of Clans, Neshan, Spotify]}
+  Qom-30: {dataset: Qom, capture_timestamp: 1714105918, apps: [Facebook, Mencherz, Rubika]}
+  Qom-31: {dataset: Qom, capture_timestamp: 1714107263, apps: [Bazaar, Canva, Copilot]}
+  Qom-32: {dataset: Qom, capture_timestamp: 1714109669, apps: [Bazaar, Facebook, Spotify]}
+  Qom-33: {dataset: Qom, capture_timestamp: 1714795770, apps: [Facebook Lite, Google Play Store, Instagram]}
+  Qom-34: {dataset: Qom, capture_timestamp: 1714797185, apps: [Filimo, Instagram, Snapp]}
+  Qom-35: {dataset: Qom, capture_timestamp: 1714799278, apps: [Alibaba.com, Facebook Lite, Spotify]}
+  Qom-36: {dataset: Qom, capture_timestamp: 1714800744, apps: [LinkedIn, Radio Javan, Youtube]}
+  Qom-37: {dataset: Qom, capture_timestamp: 1714802050, apps: [Facebook Lite, Perplexity, Torob]}
+  Qom-38: {dataset: Qom, capture_timestamp: 1714804143, apps: [Bazaar, Canva, Rubika]}
+  Qom-39: {dataset: Qom, capture_timestamp: 1714806150, apps: [Clash of Clans, Digikala, Skype]}
+  Qom-40: {dataset: Qom, capture_timestamp: 1714807407, apps: [Facebook Lite, Telegram, Torob]}
+  Qom-41: {dataset: Qom, capture_timestamp: 1714824670, apps: [Google Chrome, Google Maps, OneDrive]}
+  Qom-42: {dataset: Qom, capture_timestamp: 1714826229, apps: [Elsa Speak, Neshan, Rubika]}
+  Qom-43: {dataset: Qom, capture_timestamp: 1714827911, apps: [Facebook, Google Drive, Youtube]}
+  Qom-44: {dataset: Qom, capture_timestamp: 1714831372, apps: [Duolingo, Skype, Spotify]}
+  Qom-45: {dataset: Qom, capture_timestamp: 1723869365, apps: [Email, Gmail, LinkedIn]}
+  Qom-46: {dataset: Qom, capture_timestamp: 1723871692, apps: [CoinMarketCap, Duolingo, OneDrive]}
+  Qom-47: {dataset: Qom, capture_timestamp: 1723874657, apps: [CoinMarketCap, LinkedIn, Neshan]}
+  Qom-48: {dataset: Qom, capture_timestamp: 1723876537, apps: [CoinMarketCap, Filimo, LinkedIn]}
+  Qom-49: {dataset: Qom, capture_timestamp: 1724392470, apps: [Digikala, Duolingo, LinkedIn]}
+  Qom-50: {dataset: Qom, capture_timestamp: 1724394047, apps: [Digikala, Gmail, OneDrive]}
+  Qom-51: {dataset: Qom, capture_timestamp: 1724482115, apps: [Digikala, Email, Whatsapp Messenger]}
+  Qom-52: {dataset: Qom, capture_timestamp: 1724484609, apps: [CoinMarketCap, Gmail, Whatsapp Messenger]}
+  Qom-53: {dataset: Qom, capture_timestamp: 1724569804, apps: [Email, Filimo, Whatsapp Messenger]}
