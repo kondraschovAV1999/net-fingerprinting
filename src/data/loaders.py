@@ -15,6 +15,7 @@ from data_splitting.filter import (
     cap_pcaps_per_app,
     filter_applications,
     filter_datasets,
+    relabel_unknown,
 )
 from preprocessing.feature_extraction import make_extractor, prepare_packet_dataframe
 
@@ -38,6 +39,12 @@ def _flow_cache_key(config) -> str:
         "size": stat.st_size,
         "mtime": stat.st_mtime,
         "applications": sorted(config.applications) if config.applications else None,
+        "unknown_applications": sorted(getattr(config, "unknown_applications", None))
+        if getattr(config, "unknown_applications", None)
+        else None,
+        "datasets": sorted(config.data_splitting.datasets)
+        if config.data_splitting.datasets
+        else None,
         "max_pcaps_per_app": getattr(config, "max_pcaps_per_app", None),
         "feature_config": config.preprocessing.feature_config,
         "rate_interval": config.preprocessing.rate_interval,
@@ -83,7 +90,10 @@ def load_flow_data(config) -> FlowData:
         return cached
 
     pkt_df = pd.read_csv(config.combined_csv)
-    pkt_df = filter_applications(pkt_df, config.applications)
+    unknown = getattr(config, "unknown_applications", None)
+    pkt_df = filter_applications(pkt_df, (config.applications or []) + (unknown or []))
+    if unknown:
+        pkt_df = relabel_unknown(pkt_df, unknown)
     pkt_df = cap_pcaps_per_app(pkt_df, getattr(config, "max_pcaps_per_app", None))
     ds = config.data_splitting
     if ds.datasets:

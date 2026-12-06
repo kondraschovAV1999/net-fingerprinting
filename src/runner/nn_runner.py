@@ -11,7 +11,9 @@ from data_splitting.split import (
     cross_validate_by_pcap,
     leave_one_dataset_out,
     split_by_dataset,
+    split_open_world,
 )
+from evaluation.metrics import open_world_metrics
 from evaluation.neural import evaluate_splits
 from runner.runner import RunResult, Runner, mlflow_run
 from utils.Lightning.LightningDataModule import SequenceDataModule
@@ -29,6 +31,9 @@ class NNRunner(Runner):
     def run(self, data: FlowData) -> RunResult:
         cfg = self.config
         ds = cfg.data_splitting
+        if "unknown" in set(data.y):
+            train_idx, test_idx = split_open_world(data.flow_meta, ds.test_size)
+            return self._run_single(data, train_idx, test_idx)
         if ds.strategy == "leave_one_out":
             if ds.test_datasets is None and ds.train_datasets is None:
                 return self._run_folds(
@@ -66,6 +71,10 @@ class NNRunner(Runner):
         rows, yt_test, yp_test = evaluate_splits(
             self.model_name, lit.model, dm, cfg.zero_division
         )
+        if "unknown" in set(yt_test):
+            for row in rows:
+                if row["split"] == "test":
+                    row.update(open_world_metrics(yt_test, yp_test))
         out_dir = self.output_dir()
         out_dir.mkdir(parents=True, exist_ok=True)
         self._save_reports(yt_test, yp_test, out_dir)

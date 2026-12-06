@@ -1,0 +1,48 @@
+import numpy as np
+import pandas as pd
+
+from data_splitting.filter import relabel_unknown
+from data_splitting.split import split_open_world
+from evaluation.metrics import open_world_metrics
+
+
+def _flow_meta():
+    rows = []
+    for app, n in [("Gmail", 4), ("Telegram", 4), ("unknown", 3)]:
+        for i in range(n):
+            rows.append(
+                {
+                    "file_source": f"{app}-{i}.pcap",
+                    "application": app,
+                    "capture_timestamp": 1000 + i,
+                    "dataset_name": "Qom",
+                }
+            )
+    return pd.DataFrame(rows)
+
+
+def test_relabel_unknown():
+    df = pd.DataFrame({"application": ["Gmail", "Youtube", "Spotify", "Telegram"]})
+    out = relabel_unknown(df, ["Youtube", "Spotify"])
+    assert list(out["application"]) == ["Gmail", "unknown", "unknown", "Telegram"]
+
+
+def test_relabel_unknown_none_keeps_data():
+    df = pd.DataFrame({"application": ["Gmail", "Youtube"]})
+    assert relabel_unknown(df, None) is df
+    assert relabel_unknown(df, []) is df
+
+
+def test_split_open_world_routes_unknown_to_test():
+    meta = _flow_meta()
+    train, test = split_open_world(meta, test_size=0.5)
+    assert "unknown" not in set(meta.iloc[train]["application"])
+    assert set(meta.iloc[test]["application"]) == {"Gmail", "Telegram", "unknown"}
+
+
+def test_open_world_metrics():
+    y_true = np.array(["Gmail", "Gmail", "Telegram", "unknown", "unknown"])
+    y_pred = np.array(["Gmail", "Telegram", "Telegram", "unknown", "Gmail"])
+    m = open_world_metrics(y_true, y_pred)
+    assert abs(m["known_accuracy"] - 2 / 3) < 1e-9
+    assert abs(m["unknown_rejection_rate"] - 0.5) < 1e-9

@@ -12,8 +12,9 @@ from data_splitting.split import (
     leave_one_dataset_out,
     split_by_dataset,
     split_by_pcap,
+    split_open_world,
 )
-from evaluation.metrics import compute_metrics
+from evaluation.metrics import compute_metrics, open_world_metrics
 from runner.runner import RunResult, Runner, mlflow_run
 
 import mlflow
@@ -31,7 +32,13 @@ class MLRunner(Runner):
         out_dir.mkdir(parents=True, exist_ok=True)
 
         ds = self.config.data_splitting
-        if ds.strategy == "leave_one_out":
+        if "unknown" in set(data.y):
+            train_idx, test_idx = split_open_world(data.flow_meta, ds.test_size)
+            rows, y_true, y_pred = self._run_open_world(
+                data, le, y_enc, train_idx, test_idx
+            )
+            test_index = test_idx
+        elif ds.strategy == "leave_one_out":
             if ds.train_datasets is not None or ds.test_datasets is not None:
                 train_val_idx, test_idx = split_by_dataset(
                     data.flow_meta, ds.train_datasets, ds.test_datasets
@@ -96,6 +103,22 @@ class MLRunner(Runner):
         rows = [
             {"model": self.model_name, "split": "train", **m_train},
             {"model": self.model_name, "split": "val", **m_val},
+            {"model": self.model_name, "split": "test", **m_test},
+        ]
+        return rows, data.y.iloc[test_idx].to_numpy(), np.asarray(pred_test)
+
+    def _run_open_world(self, data, le, y_enc, train_idx, test_idx):
+        model = self._train(data.X.iloc[train_idx], y_enc[train_idx])
+        m_train = self._evaluate(model, data, le, train_idx)
+        pred_test = self._predict(model, data.X.iloc[test_idx], le)
+        m_test = compute_metrics(
+            data.y.iloc[test_idx], pred_test, zero_division=self.config.zero_division
+        )
+        m_test.update(open_world_metrics(data.y.iloc[test_idx].to_numpy(), pred_test))
+        mlflow.log_metrics({f"train_{k}": v for k, v in m_train.items()})
+        mlflow.log_metrics({f"test_{k}": v for k, v in m_test.items()})
+        rows = [
+            {"model": self.model_name, "split": "train", **m_train},
             {"model": self.model_name, "split": "test", **m_test},
         ]
         return rows, data.y.iloc[test_idx].to_numpy(), np.asarray(pred_test)

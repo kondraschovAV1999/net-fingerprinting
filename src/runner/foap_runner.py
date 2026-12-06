@@ -13,8 +13,9 @@ from data_splitting.split import (
     leave_one_dataset_out,
     split_by_dataset,
     split_by_pcap,
+    split_open_world,
 )
-from evaluation.metrics import compute_metrics
+from evaluation.metrics import compute_metrics, open_world_metrics
 from runner.runner import RunResult, Runner, mlflow_run
 
 import mlflow
@@ -35,7 +36,13 @@ class FOAPRunner(Runner):
         out_dir.mkdir(parents=True, exist_ok=True)
 
         ds = self.config.data_splitting
-        if ds.strategy == "leave_one_out":
+        if "unknown" in set(data.y):
+            train_idx, test_idx = split_open_world(data.flow_meta, ds.test_size)
+            rows, y_true, y_pred = self._run_open_world(
+                data, y, t, trace, train_idx, test_idx
+            )
+            test_index = test_idx
+        elif ds.strategy == "leave_one_out":
             if ds.train_datasets is not None or ds.test_datasets is not None:
                 train_val_idx, test_idx = split_by_dataset(
                     data.flow_meta, ds.train_datasets, ds.test_datasets
@@ -150,6 +157,28 @@ class FOAPRunner(Runner):
         rows = [
             {"model": self.model_name, "split": "train", **m_train},
             {"model": self.model_name, "split": "val", **m_val},
+            {"model": self.model_name, "split": "test", **m_test},
+        ]
+        return rows, y[test_idx].tolist(), pred_test.tolist()
+
+    def _run_open_world(self, data, y, t, trace, train_idx, test_idx):
+        model = self._fit(
+            data.X.iloc[train_idx].to_numpy(),
+            y[train_idx],
+            t[train_idx],
+            trace[train_idx],
+        )
+        self._log_patterns(model)
+        m_train = self._evaluate(model, data, y, t, trace, train_idx)
+        m_test = self._evaluate(model, data, y, t, trace, test_idx)
+        pred_test = self._predict(
+            model, data.X.iloc[test_idx].to_numpy(), t[test_idx], trace[test_idx]
+        )
+        m_test.update(open_world_metrics(y[test_idx], pred_test))
+        mlflow.log_metrics({f"train_{k}": v for k, v in m_train.items()})
+        mlflow.log_metrics({f"test_{k}": v for k, v in m_test.items()})
+        rows = [
+            {"model": self.model_name, "split": "train", **m_train},
             {"model": self.model_name, "split": "test", **m_test},
         ]
         return rows, y[test_idx].tolist(), pred_test.tolist()

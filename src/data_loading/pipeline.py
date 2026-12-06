@@ -44,7 +44,8 @@ def _process_dataset(
     processed_dir = Path(config.paths.processed_dir) / dataset.name
     processed_dir.mkdir(parents=True, exist_ok=True)
 
-    pcap_paths = download_application_pcaps(
+    # Download + extract the requested applications (additive to interim).
+    download_application_pcaps(
         dataset,
         config.download,
         config.extract,
@@ -52,6 +53,13 @@ def _process_dataset(
         config.filename_pattern,
         raw_dir,
         interim_dir,
+    )
+
+    # Parse every PCAP already on disk in interim — not just this run's
+    # `applications` — so narrowing the filter never deletes previously
+    # downloaded apps from the processed output.
+    pcap_paths = sorted(
+        p for p in interim_dir.rglob("*") if p.is_file() and p.suffix.lower() == ".pcap"
     )
 
     frames: list[pd.DataFrame] = []

@@ -199,3 +199,28 @@ def cross_validate_by_pcap(
         is_test = np.isin(flow_src, list(test_pcaps))
         folds.append((str(len(folds)), np.where(~is_test)[0], np.where(is_test)[0]))
     return folds
+
+
+def split_open_world(
+    flow_meta: pd.DataFrame,
+    test_size: float = 0.15,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return ``(train_idx, test_idx)`` for open-world evaluation.
+
+    Known apps (``application != "unknown"``) are split chronologically into
+    train/test; all ``"unknown"`` flows are appended to test.
+    """
+    required = {"file_source", "application", "capture_timestamp"}
+    missing = required - set(flow_meta.columns)
+    if missing:
+        raise ValueError(f"Missing columns: {missing}")
+
+    meta = flow_meta.reset_index(drop=True)
+    unknown_mask = (meta["application"] == "unknown").to_numpy()
+    known_pos = np.where(~unknown_mask)[0]
+    unknown_pos = np.where(unknown_mask)[0]
+
+    tr_rel, te_rel = split_by_pcap(meta[~unknown_mask], test_size)
+    train_idx = known_pos[tr_rel]
+    test_idx = np.concatenate([known_pos[te_rel], unknown_pos])
+    return train_idx, test_idx

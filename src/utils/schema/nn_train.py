@@ -16,6 +16,7 @@ class NNTrainConfig:
     preprocessing: PreprocessingConfig = field(default_factory=PreprocessingConfig)
     composition: CompositionConfig = field(default_factory=CompositionConfig)
     applications: Optional[list[str]] = None
+    unknown_applications: Optional[list[str]] = None
     seq_len: int = 64
     stride_pct: int = 50
     val_size: float = 0.15

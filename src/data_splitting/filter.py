@@ -36,6 +36,22 @@ def filter_datasets(
     return pkt_df[pkt_df["dataset_name"].astype(str).str.strip().isin(wanted)].copy()
 
 
+def relabel_unknown(
+    pkt_df: pd.DataFrame, unknown_apps: Optional[list[str]]
+) -> pd.DataFrame:
+    """Relabel rows whose ``application`` is in ``unknown_apps`` to "unknown".
+
+    ``None`` or an empty list leaves the data unchanged.
+    """
+    if not unknown_apps:
+        return pkt_df
+    wanted = {a.strip().lower() for a in unknown_apps}
+    pkt_df = pkt_df.copy()
+    mask = pkt_df["application"].astype(str).str.strip().str.lower().isin(wanted)
+    pkt_df.loc[mask, "application"] = "unknown"
+    return pkt_df
+
+
 def cap_pcaps_per_app(
     pkt_df: pd.DataFrame, max_pcaps_per_app: Optional[int]
 ) -> pd.DataFrame:

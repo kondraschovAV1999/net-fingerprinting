@@ -109,6 +109,24 @@ def accuracy(y_true: Any, y_pred: Any) -> float:
     return float(accuracy_score(y_true, y_pred))
 
 
+def open_world_metrics(y_true: Any, y_pred: Any) -> dict[str, float]:
+    """Return open-world metrics: ``known_accuracy`` + ``unknown_rejection_rate``."""
+    y_true = np.asarray(y_true)
+    y_pred = np.asarray(y_pred)
+    known = y_true != "unknown"
+    unknown = ~known
+    known_accuracy = (
+        float((y_pred[known] == y_true[known]).mean()) if known.any() else 0.0
+    )
+    unknown_rejection = (
+        float((y_pred[unknown] == "unknown").mean()) if unknown.any() else 0.0
+    )
+    return {
+        "known_accuracy": known_accuracy,
+        "unknown_rejection_rate": unknown_rejection,
+    }
+
+
 def confusion_matrix_dataframe(y_true: Any, y_pred: Any) -> pd.DataFrame:
     """Return a labeled confusion matrix (rows = true, columns = predicted)."""
     labels = sorted(set(y_true))

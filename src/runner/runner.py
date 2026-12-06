@@ -15,7 +15,6 @@ from typing import Optional
 import mlflow
 import numpy as np
 import pandas as pd
-from matplotlib.figure import Figure
 from sklearn.metrics import confusion_matrix
 
 from evaluation.composition import composition_metrics, composition_report
@@ -25,6 +24,7 @@ from evaluation.metrics import (
     report_to_dataframe,
 )
 from tracking.experiment import _enable_autolog
+from visualization.confusion import confusion_matrix_figure, normalize_confusion_matrix
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +47,12 @@ def extract_objective(result: RunResult, metric: str = "macro_f1") -> float:
     ``split == "val"`` row. Both carry the same metric columns.
     """
     m = result.metrics
-    row = m[m["fold"] == "mean"] if "fold" in m.columns else m[m["split"] == "val"]
+    if "fold" in m.columns:
+        row = m[m["fold"] == "mean"]
+    elif "val" in set(m["split"]):
+        row = m[m["split"] == "val"]
+    else:
+        row = m[m["split"] == "test"]
     return float(row[metric].iloc[0])
 
 
@@ -142,10 +147,24 @@ class Runner(ABC):
     def _log_confusion_matrix(self, y_true, y_pred) -> None:
         labels = sorted(set(y_true))
         cm = confusion_matrix(y_true, y_pred, labels=labels)
-        mlflow.log_figure(self._cm_figure(cm, labels), "confusion_matrix.png")
-        csv_path = self.output_dir() / "confusion_matrix.csv"
+        mlflow.log_figure(
+            confusion_matrix_figure(cm, labels, normalize=False),
+            "confusion_matrix.png",
+        )
+        mlflow.log_figure(
+            confusion_matrix_figure(cm, labels, normalize=True),
+            "confusion_matrix_normalized.png",
+        )
+        out_dir = self.output_dir()
+        out_dir.mkdir(parents=True, exist_ok=True)
+        norm = normalize_confusion_matrix(cm)
+        pd.DataFrame(norm, index=labels, columns=labels).to_csv(
+            out_dir / "confusion_matrix_normalized.csv"
+        )
+        csv_path = out_dir / "confusion_matrix.csv"
         if csv_path.exists():
             mlflow.log_artifact(str(csv_path))
+        mlflow.log_artifact(str(out_dir / "confusion_matrix_normalized.csv"))
 
     def _log_composition(self, data, result: RunResult) -> None:
         """Break test results down by concurrent co-runner group (RQ4)."""
@@ -177,25 +196,6 @@ class Runner(ABC):
         logger.info(
             "Composition summary:\n%s", report["summary"].to_string(index=False)
         )
-
-    @staticmethod
-    def _cm_figure(cm, labels) -> Figure:
-        n = len(labels)
-        w = max(6.0, 4.0 + 0.5 * n)
-        h = max(5.0, 4.0 + 0.45 * n)
-        fig = Figure(figsize=(w, h))
-        ax = fig.add_subplot(111)
-        im = ax.imshow(cm, cmap="Blues")
-        fig.colorbar(im, ax=ax)
-        ax.set_xticks(range(len(labels)))
-        ax.set_xticklabels(labels, rotation=45, ha="right", rotation_mode="anchor")
-        ax.set_yticks(range(len(labels)))
-        ax.set_yticklabels(labels)
-        ax.set_xlabel("Predicted")
-        ax.set_ylabel("True")
-        ax.set_title("Confusion matrix")
-        fig.tight_layout()
-        return fig
 
     def _save_reports(self, y_true, y_pred, out_dir: Path) -> None:
         report_to_dataframe(
