@@ -10,12 +10,15 @@ from abc import ABC, abstractmethod
 from dataclasses import asdict, dataclass, fields, is_dataclass
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Optional
 
 import mlflow
+import numpy as np
 import pandas as pd
 from matplotlib.figure import Figure
 from sklearn.metrics import confusion_matrix
 
+from evaluation.composition import composition_metrics, composition_report
 from evaluation.metrics import (
     confusion_matrix_dataframe,
     full_report,
@@ -31,6 +34,9 @@ class RunResult:
     metrics: pd.DataFrame
     y_true: list
     y_pred: list
+    # Row positions in FlowData of the pooled test predictions (aligned with
+    # y_true/y_pred); None if the runner cannot map predictions back to flows.
+    test_index: Optional[np.ndarray] = None
 
 
 def extract_objective(result: RunResult, metric: str = "macro_f1") -> float:
@@ -89,6 +95,7 @@ def mlflow_run(method):
             self._log_standard_params()
             result = method(self, *args, **kwargs)
             self._log_confusion_matrix(result.y_true, result.y_pred)
+            self._log_composition(args[0] if args else kwargs["data"], result)
             self._write_metadata(result)
             return result
         finally:
@@ -138,6 +145,37 @@ class Runner(ABC):
         csv_path = self.output_dir() / "confusion_matrix.csv"
         if csv_path.exists():
             mlflow.log_artifact(str(csv_path))
+
+    def _log_composition(self, data, result: RunResult) -> None:
+        """Break test results down by concurrent co-runner group (RQ4)."""
+        comp = self.config.composition
+        if not comp.enabled:
+            return
+        if result.test_index is None:
+            logger.warning(
+                "Composition analysis skipped: %s does not report test_index",
+                type(self).__name__,
+            )
+            return
+        report = composition_report(
+            data.flow_meta.iloc[result.test_index],
+            result.y_true,
+            result.y_pred,
+            comp.sessions,
+            comp.app_groups,
+            comp.default_group,
+            self.config.zero_division,
+        )
+        out_dir = self.output_dir()
+        out_dir.mkdir(parents=True, exist_ok=True)
+        for name, table in report.items():
+            path = out_dir / f"composition_{name}.csv"
+            table.to_csv(path, index=False)
+            mlflow.log_artifact(str(path))
+        mlflow.log_metrics(composition_metrics(report))
+        logger.info(
+            "Composition summary:\n%s", report["summary"].to_string(index=False)
+        )
 
     @staticmethod
     def _cm_figure(cm, labels) -> Figure:

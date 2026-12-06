@@ -75,3 +75,14 @@ def test_foap_runner_lodo(tmp_path):
     runner = FOAPRunner(cfg, model_factory=lambda: FOAP(n_min=3, tau_min=0.0))
     result = runner.run(data)
     assert set(result.metrics["fold"].astype(str)) == {"Qom", "Tehran", "mean", "std"}
+
+
+def test_foap_runner_test_index_aligns_with_predictions(tmp_path):
+    pkt = _make_packet_df()
+    pkt.to_csv(tmp_path / "packets.csv", index=False)
+    cfg = _config(tmp_path)
+    data = load_flow_data(cfg)
+    runner = FOAPRunner(cfg, model_factory=lambda: FOAP(n_min=3, tau_min=0.0))
+    result = runner.run(data)
+    assert len(result.test_index) == len(result.y_true)
+    assert list(data.y.iloc[result.test_index]) == list(result.y_true)

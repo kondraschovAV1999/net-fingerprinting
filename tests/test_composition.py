@@ -5,13 +5,20 @@ import pandas as pd
 import pytest
 from omegaconf import OmegaConf
 
+from hydra import compose, initialize
+
 from evaluation.composition import (
     build_group_lookup,
+    composition_metrics,
+    composition_report,
     corunner_metrics,
     session_context,
     summarize_deltas,
     within_app_delta,
 )
+from utils.schema.composition import SessionSpec
+from utils.schema.nn_train import NNTrainConfig
+from utils.schema.train import TrainConfig
 
 GROUPS = {
     "browser": ["Google Chrome"],
@@ -77,6 +84,16 @@ def test_session_context_columns_and_index():
     youtube_s3 = ctx.loc["flow3"]
     assert youtube_s3["co_apps"] == ("Canva", "Telegram")
     assert youtube_s3["co_groups"] == ("communication", "other")
+
+
+def test_session_context_accepts_session_spec_dataclasses():
+    specs = {
+        name: SessionSpec(s["dataset"], s["capture_timestamp"], s["apps"])
+        for name, s in SESSIONS.items()
+    }
+    fm = _flow_meta({(100, "Gmail"): 1})
+    ctx = session_context(fm, specs, GROUPS)
+    assert ctx.iloc[0]["session"] == "S-1"
 
 
 def test_session_context_matches_app_case_insensitively():
@@ -199,6 +216,34 @@ def test_summarize_deltas_keeps_requested_empty_groups():
     assert out.loc["streaming", "max_delta"] == 0.2
 
 
+def test_composition_report_tables_and_group_order():
+    fm = _flow_meta({(100, "Gmail"): 1, (200, "Gmail"): 1})
+    report = composition_report(fm, ["Gmail"] * 2, ["Gmail", "Youtube"], SESSIONS, GROUPS)
+
+    assert set(report) == {"metrics", "deltas", "summary"}
+    expected = ["browser", "communication", "streaming", "other"]  # default last
+    assert list(report["summary"]["corunner_group"]) == expected
+    assert list(report["metrics"]["corunner_group"].unique()) == expected
+
+
+def test_composition_metrics_names_and_drops_nan():
+    # Gmail@S-1 (co: browser, streaming) correct; Gmail@S-2 (co: other) wrong.
+    fm = _flow_meta({(100, "Gmail"): 1, (200, "Gmail"): 1})
+    report = composition_report(fm, ["Gmail"] * 2, ["Gmail", "Youtube"], SESSIONS, GROUPS)
+    metrics = composition_metrics(report)
+
+    assert metrics["comp_streaming_with_accuracy"] == 1.0
+    assert metrics["comp_streaming_without_accuracy"] == 0.0
+    assert metrics["comp_streaming_with_n_pcaps"] == 1.0
+    assert metrics["comp_streaming_mean_delta"] == 1.0
+    assert metrics["comp_streaming_n_apps"] == 1.0
+    # No test flow has a communication co-runner: NaN accuracy and delta dropped.
+    assert "comp_communication_with_accuracy" not in metrics
+    assert "comp_communication_mean_delta" not in metrics
+    assert metrics["comp_communication_with_n_pcaps"] == 0.0
+    assert metrics["comp_communication_n_apps"] == 0.0
+
+
 # --- the shipped config -------------------------------------------------------
 
 CONFIG = Path(__file__).resolve().parents[1] / "config" / "composition" / "default.yaml"
@@ -229,3 +274,38 @@ def test_config_groups_name_real_apps(composition_cfg):
     }
     assert set(lookup) <= roster_apps  # catches typos such as "YouTube"
     assert {a.lower() for a in DEFAULT_APPS} <= set(lookup)
+
+
+def _train_config(overrides, schema):
+    """Compose like train.py: merge the composed config into the schema."""
+    with initialize(version_base=None, config_path="../config"):
+        cfg = compose(config_name="default", overrides=overrides)
+    user_cfg = OmegaConf.create(
+        {k: v for k, v in cfg.items() if k not in ("hydra", "training")}
+    )
+    return OmegaConf.to_object(OmegaConf.merge(OmegaConf.structured(schema), user_cfg))
+
+
+def test_composition_off_by_default():
+    cfg = _train_config(["training=ml", "models=ml/random_forest"], TrainConfig)
+    assert cfg.composition.enabled is False
+    assert cfg.composition.sessions == {}
+
+
+@pytest.mark.parametrize(
+    "overrides, schema",
+    [
+        (["training=ml", "models=ml/random_forest"], TrainConfig),
+        (["training=foap", "models=foap/default"], TrainConfig),
+        (["training=nn", "models=nn/cnn1d"], NNTrainConfig),
+    ],
+)
+def test_composition_default_merges_into_schema(overrides, schema):
+    cfg = _train_config([*overrides, "composition=default"], schema)
+    comp = cfg.composition
+    assert comp.enabled is True
+    assert len(comp.sessions) == 53
+    assert comp.sessions["Qom-01"] == SessionSpec(
+        "Qom", 1711364914, ["Copilot", "Google Chrome", "Google Drive"]
+    )
+    assert comp.default_group == "other"

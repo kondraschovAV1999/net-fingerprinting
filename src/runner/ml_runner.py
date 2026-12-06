@@ -40,23 +40,29 @@ class MLRunner(Runner):
                 rows, y_true, y_pred = self._run_holdout(
                     data, le, y_enc, train_idx, val_idx, test_idx
                 )
+                test_index = test_idx
             else:
                 folds = leave_one_dataset_out(data.flow_meta, ds.loo_groups)
                 rows, y_true, y_pred = self._run_cv(data, le, y_enc, folds)
+                test_index = np.concatenate([te for _, _, te in folds])
         elif ds.strategy == "cross_validation":
             folds = cross_validate_by_pcap(data.flow_meta, ds.n_folds, ds.seed)
             rows, y_true, y_pred = self._run_cv(data, le, y_enc, folds)
+            test_index = np.concatenate([te for _, _, te in folds])
         else:
             train_val_idx, test_idx = split_by_pcap(data.flow_meta, ds.test_size)
             train_idx, val_idx = self._train_val_split(data, train_val_idx)
             rows, y_true, y_pred = self._run_holdout(
                 data, le, y_enc, train_idx, val_idx, test_idx
             )
+            test_index = test_idx
 
         self._save_reports(y_true, y_pred, out_dir)
         out = pd.DataFrame(rows)
         out.to_csv(out_dir / "metrics.csv", index=False)
-        return RunResult(metrics=out, y_true=y_true, y_pred=y_pred)
+        return RunResult(
+            metrics=out, y_true=y_true, y_pred=y_pred, test_index=test_index
+        )
 
     def _train(self, X_train, y_train):
         model = self.model_factory()

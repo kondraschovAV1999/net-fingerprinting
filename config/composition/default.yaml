@@ -4,8 +4,10 @@
 # link. A test flow's "co-runners" are the other apps in its session. Results
 # are grouped by whether a co-runner from each app group was present.
 
-# Run the composition breakdown after training (wired into train.py separately).
-enabled: false
+# Select this config to run the breakdown after training:
+#   python train.py composition=default
+# The default selection, composition=none, turns it off.
+enabled: true
 
 # App groups, built from the categories in Table A1 of the dataset's
 # DetailedDescription.pdf (Mendeley 23v73hh7r5). Matching is case-insensitive.

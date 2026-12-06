@@ -21,6 +21,11 @@ def _norm(app: str) -> str:
     return str(app).strip().lower()
 
 
+def _spec_field(spec: Any, name: str) -> Any:
+    """Read a session field from a mapping or a ``SessionSpec`` dataclass."""
+    return spec[name] if isinstance(spec, Mapping) else getattr(spec, name)
+
+
 def build_group_lookup(
     app_groups: Mapping[str, Sequence[str]], default_group: str = "other"
 ) -> dict[str, str]:
@@ -43,15 +48,16 @@ def build_group_lookup(
 
 def session_context(
     flow_meta: pd.DataFrame,
-    sessions: Mapping[str, Mapping[str, Any]],
+    sessions: Mapping[str, Any],
     app_groups: Mapping[str, Sequence[str]],
     default_group: str = "other",
 ) -> pd.DataFrame:
     """Return the concurrent-session context of each flow.
 
-    ``sessions`` maps a session name to ``{dataset, capture_timestamp, apps}``,
-    where ``apps`` lists every app in the session (selected for training or
-    not). Flows are matched on ``(dataset_name, capture_timestamp)``.
+    ``sessions`` maps a session name to ``{dataset, capture_timestamp, apps}``
+    (a mapping or a ``SessionSpec``), where ``apps`` lists every app in the
+    session (selected for training or not). Flows are matched on
+    ``(dataset_name, capture_timestamp)``.
 
     The result is indexed like ``flow_meta`` and has the columns
     ``file_source``, ``application``, ``session``, ``app_group``, ``co_apps``,
@@ -70,10 +76,13 @@ def session_context(
 
     roster: dict[tuple[str, int], tuple[str, list[str]]] = {}
     for name, spec in sessions.items():
-        key = (str(spec["dataset"]), int(spec["capture_timestamp"]))
+        key = (
+            str(_spec_field(spec, "dataset")),
+            int(_spec_field(spec, "capture_timestamp")),
+        )
         if key in roster:
             raise ValueError(f"sessions {roster[key][0]!r} and {name!r} share {key}")
-        roster[key] = (str(name), [str(a) for a in spec["apps"]])
+        roster[key] = (str(name), [str(a) for a in _spec_field(spec, "apps")])
 
     pcaps = flow_meta[list(_REQUIRED)].drop_duplicates(subset="file_source")
     unmatched: list[str] = []
@@ -255,3 +264,45 @@ def summarize_deltas(
             }
         )
     return pd.DataFrame(rows)
+
+
+def composition_report(
+    flow_meta: pd.DataFrame,
+    y_true: Any,
+    y_pred: Any,
+    sessions: Mapping[str, Any],
+    app_groups: Mapping[str, Sequence[str]],
+    default_group: str = "other",
+    zero_division: int = 0,
+) -> dict[str, pd.DataFrame]:
+    """Return the ``metrics``, ``deltas`` and ``summary`` tables for one run.
+
+    ``flow_meta`` holds the test flows, aligned row by row with ``y_true`` and
+    ``y_pred``. Every group, ``default_group`` last, gets rows even when empty.
+    """
+    context = session_context(flow_meta, sessions, app_groups, default_group)
+    groups = [*app_groups, default_group]
+    deltas = within_app_delta(y_true, y_pred, context, groups)
+    return {
+        "metrics": corunner_metrics(y_true, y_pred, context, groups, zero_division),
+        "deltas": deltas,
+        "summary": summarize_deltas(deltas, groups),
+    }
+
+
+def composition_metrics(report: Mapping[str, pd.DataFrame]) -> dict[str, float]:
+    """Flatten a :func:`composition_report` into MLflow metrics (NaN dropped).
+
+    Names: ``comp_<group>_<with|without>_<accuracy|macro_f1|n_pcaps>`` and
+    ``comp_<group>_<mean_delta|n_apps>``.
+    """
+    out: dict[str, float] = {}
+    for row in report["metrics"].itertuples(index=False):
+        prefix = f"comp_{row.corunner_group}_{row.condition}"
+        out[f"{prefix}_accuracy"] = row.accuracy
+        out[f"{prefix}_macro_f1"] = row.macro_f1
+        out[f"{prefix}_n_pcaps"] = row.n_pcaps
+    for row in report["summary"].itertuples(index=False):
+        out[f"comp_{row.corunner_group}_mean_delta"] = row.mean_delta
+        out[f"comp_{row.corunner_group}_n_apps"] = row.n_apps
+    return {k: float(v) for k, v in out.items() if not pd.isna(v)}
