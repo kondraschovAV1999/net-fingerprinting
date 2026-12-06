@@ -1,0 +1,2 @@
+# Concurrent-composition analysis off (default). Enable with composition=default.
+enabled: false

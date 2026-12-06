@@ -1,10 +1,12 @@
 import numpy as np
 import pandas as pd
+import pytest
 
 from data.flow_data import FlowData
 from data.loaders import load_flow_data
 from models.classical.classifiers import build_classifier
 from runner.ml_runner import MLRunner
+from utils.schema.composition import CompositionConfig, SessionSpec
 from utils.schema.data_splitting import DataSplittingConfig
 from utils.schema.models import ModelSpec
 from utils.schema.preprocessing import PreprocessingConfig
@@ -91,3 +93,50 @@ def test_ml_runner_lodo(tmp_path):
     runner = MLRunner(cfg, model_factory=lambda: build_classifier("decision_tree", {}))
     result = runner.run(data)
     assert set(result.metrics["fold"].astype(str)) == {"Qom", "Tehran", "mean", "std"}
+
+
+def _composition(t0=1_700_000_000):
+    """Roster for _make_packet_df: pcap i of both apps shares session i."""
+    return CompositionConfig(
+        enabled=True,
+        app_groups={"streaming": ["Youtube", "Spotify"], "communication": ["Gmail"]},
+        sessions={
+            f"S-{i}": SessionSpec(
+                "Qom", t0 + i * 100, ["Youtube", "Spotify", "Gmail" if i % 2 else "Canva"]
+            )
+            for i in range(5)
+        },
+    )
+
+
+@pytest.mark.parametrize("n_folds", [None, 2])
+def test_ml_runner_test_index_aligns_with_predictions(tmp_path, n_folds):
+    runner, data = _runner(tmp_path, n_folds)
+    result = runner.run(data)
+    assert len(result.test_index) == len(result.y_true)
+    assert list(data.y.iloc[result.test_index]) == list(result.y_true)
+
+
+def test_ml_runner_logs_composition(tmp_path):
+    import mlflow
+
+    runner, data = _runner(tmp_path)
+    runner.config.composition = _composition()
+    runner.run(data)
+
+    out = tmp_path / "out" / "ML" / "decision_tree"
+    for name in ("metrics", "deltas", "summary"):
+        assert (out / f"composition_{name}.csv").exists()
+    summary = pd.read_csv(out / "composition_summary.csv")
+    assert list(summary["corunner_group"]) == ["streaming", "communication", "other"]
+
+    mlflow.set_tracking_uri(runner.config.tracking_uri)
+    run = mlflow.search_runs(experiment_names=[runner.config.experiment_name]).iloc[0]
+    assert "metrics.comp_streaming_with_accuracy" in run.index
+    assert run["metrics.comp_streaming_with_n_pcaps"] > 0
+
+
+def test_ml_runner_composition_off_writes_nothing(tmp_path):
+    runner, data = _runner(tmp_path)
+    runner.run(data)
+    assert not list((tmp_path / "out" / "ML" / "decision_tree").glob("composition_*"))

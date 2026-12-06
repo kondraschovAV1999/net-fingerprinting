@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
+from utils.schema.composition import CompositionConfig
 from utils.schema.data_splitting import DataSplittingConfig
 from utils.schema.models import ModelSpec
 from utils.schema.preprocessing import PreprocessingConfig
@@ -13,6 +14,7 @@ class NNTrainConfig:
     models: ModelSpec = field(default_factory=lambda: ModelSpec(name="cnn1d"))
     data_splitting: DataSplittingConfig = field(default_factory=DataSplittingConfig)
     preprocessing: PreprocessingConfig = field(default_factory=PreprocessingConfig)
+    composition: CompositionConfig = field(default_factory=CompositionConfig)
     applications: Optional[list[str]] = None
     seq_len: int = 64
     stride_pct: int = 50

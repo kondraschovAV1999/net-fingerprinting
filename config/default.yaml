@@ -5,6 +5,7 @@ defaults:
   - training: foap
   - models: foap/default
   - hyperparams: none
+  - composition: none
   - _self_
 
 # Shared across ml / nn / foap.
