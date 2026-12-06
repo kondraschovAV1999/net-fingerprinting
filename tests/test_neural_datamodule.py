@@ -3,6 +3,7 @@ import pandas as pd
 import pytest
 import torch
 
+from data.flow_data import FlowData
 from data.loaders import load_flow_data
 from utils.Lightning.LightningDataModule import SequenceDataModule
 from utils.schema.data_splitting import DataSplittingConfig
@@ -171,3 +172,39 @@ def test_thin_split_warns(tmp_path, caplog):
     dm = SequenceDataModule(cfg, load_flow_data(cfg))
     dm.setup("fit")
     assert any("fewer than batch_size" in r.message for r in caplog.records)
+
+
+def test_test_window_index_points_at_each_windows_first_flow(tmp_path):
+    dm = _write_and_setup(tmp_path)
+    idx = dm.test_window_index
+    meta = dm.flow_data.flow_meta
+    assert len(idx) == len(dm._test_ds)
+    # Each window's label is its anchor flow's application.
+    labels = dm.label_encoder.inverse_transform(dm._test_ds.y.numpy())
+    assert list(meta["application"].iloc[idx]) == list(labels)
+    # 16 flows per pcap, seq_len 8, stride 4 -> windows start at flows 0, 4, 8
+    # (ordered by flow_start within the pcap).
+    for fsrc, anchors in pd.Series(idx).groupby(meta["file_source"].iloc[idx].values):
+        pcap_pos = np.flatnonzero(meta["file_source"].to_numpy() == fsrc)
+        ordered = pcap_pos[meta["flow_start"].to_numpy()[pcap_pos].argsort(kind="stable")]
+        assert list(anchors) == list(ordered[[0, 4, 8]])
+
+
+def test_test_window_index_maps_past_dropped_mixed_pcaps(tmp_path):
+    pkt = _make_packet_df()
+    pkt.to_csv(tmp_path / "packets.csv", index=False)
+    cfg = _config(tmp_path)
+    data = load_flow_data(cfg)
+    # Make one pcap mixed so setup() drops it and positions shift.
+    meta = data.flow_meta.copy()
+    first_pcap = meta["file_source"].iloc[0]
+    meta.iloc[0, meta.columns.get_loc("application")] = "Spotify"
+    data = FlowData(X=data.X, y=meta["application"], flow_meta=meta)
+
+    dm = SequenceDataModule(cfg, data)
+    dm.setup("fit")
+
+    test_pcaps = set(dm.file_sources[dm.test_indices])
+    anchor_pcaps = set(meta["file_source"].iloc[dm.test_window_index])
+    assert first_pcap not in anchor_pcaps
+    assert anchor_pcaps == test_pcaps

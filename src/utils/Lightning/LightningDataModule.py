@@ -18,11 +18,18 @@ logger = logging.getLogger(__name__)
 
 
 class SequenceDataset(Dataset):
-    """Fixed-length sequence windows + integer labels."""
+    """Fixed-length sequence windows + integer labels.
 
-    def __init__(self, X: np.ndarray, y: np.ndarray) -> None:
+    ``anchors`` (optional) holds each window's first-flow row position in the
+    original ``FlowData``; it is metadata only and not served by the loader.
+    """
+
+    def __init__(
+        self, X: np.ndarray, y: np.ndarray, anchors: np.ndarray | None = None
+    ) -> None:
         self.X = torch.as_tensor(X, dtype=torch.float32)
         self.y = torch.as_tensor(y, dtype=torch.long)
+        self.anchors = anchors
 
     def __len__(self) -> int:
         return len(self.y)
@@ -55,6 +62,7 @@ class SequenceDataModule(pl.LightningDataModule):
         self.train_indices: np.ndarray | None = None
         self.val_indices: np.ndarray | None = None
         self.test_indices: np.ndarray | None = None
+        self._flow_pos: np.ndarray | None = None
         self._train_ds: SequenceDataset | None = None
         self._val_ds: SequenceDataset | None = None
         self._test_ds: SequenceDataset | None = None
@@ -80,6 +88,8 @@ class SequenceDataModule(pl.LightningDataModule):
 
         X = self.flow_data.X
         flow_meta = self.flow_data.flow_meta.copy()
+        # Row position of each kept flow in the original FlowData.
+        flow_pos = np.arange(len(flow_meta))
 
         # Drop pcaps with mixed applications (should not occur).
         mixed = (
@@ -93,6 +103,7 @@ class SequenceDataModule(pl.LightningDataModule):
             keep = ~flow_meta["file_source"].isin(mixed.index)
             flow_meta = flow_meta[keep]
             X = X.loc[keep]
+            flow_pos = flow_pos[keep.to_numpy()]
 
         X_np = X.to_numpy(dtype=np.float32)
         fsrc = flow_meta["file_source"].to_numpy()
@@ -117,6 +128,7 @@ class SequenceDataModule(pl.LightningDataModule):
         self.train_indices = train_idx
         self.val_indices = val_idx
         self.test_indices = test_idx
+        self._flow_pos = flow_pos
 
         self._train_ds = self._build_dataset(X_np, fsrc, app, fstart, train_idx)
         self._val_ds = self._build_dataset(X_np, fsrc, app, fstart, val_idx)
@@ -146,6 +158,7 @@ class SequenceDataModule(pl.LightningDataModule):
         )
         windows: list[np.ndarray] = []
         labels: list[str] = []
+        anchors: list[int] = []
         for _, group in sub.groupby("fsrc", sort=False):
             order = group["fstart"].to_numpy().argsort(kind="stable")
             pos = group["pos"].to_numpy()[order]
@@ -161,6 +174,7 @@ class SequenceDataModule(pl.LightningDataModule):
             for start in range(0, n - seq_len + 1, stride):
                 windows.append(X_np[pos[start : start + seq_len]])
                 labels.append(group["app"].iloc[0])
+                anchors.append(int(self._flow_pos[pos[start]]))
         if not windows:
             raise ValueError(
                 f"No windows produced for a split ({len(indices)} flows); "
@@ -168,7 +182,14 @@ class SequenceDataModule(pl.LightningDataModule):
             )
         Xw = np.stack(windows).astype(np.float32)
         y = self.label_encoder.transform(np.asarray(labels)).astype(np.int64)
-        return SequenceDataset(Xw, y)
+        return SequenceDataset(Xw, y, np.asarray(anchors, dtype=np.int64))
+
+    @property
+    def test_window_index(self) -> np.ndarray:
+        """FlowData row of each test window's first flow, in loader order."""
+        if self._test_ds is None:
+            raise RuntimeError("call setup() first")
+        return self._test_ds.anchors
 
     def train_dataloader(self):
         return DataLoader(

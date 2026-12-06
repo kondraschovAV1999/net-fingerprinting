@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 import pytorch_lightning as pl
 
@@ -78,7 +79,12 @@ class NNRunner(Runner):
                     if k not in ("model", "split")
                 }
             )
-        return RunResult(metrics=out, y_true=yt_test, y_pred=yp_test)
+        return RunResult(
+            metrics=out,
+            y_true=yt_test,
+            y_pred=yp_test,
+            test_index=dm.test_window_index,
+        )
 
     def _run_folds(self, data, folds) -> RunResult:
         cfg = self.config
@@ -86,6 +92,7 @@ class NNRunner(Runner):
         rows = []
         y_true_pool = []
         y_pred_pool = []
+        test_index_pool = []
         for name, train_idx, test_idx in folds:
             pl.seed_everything(cfg.data_splitting.seed, workers=True)
             dm = SequenceDataModule(
@@ -114,6 +121,7 @@ class NNRunner(Runner):
             mlflow.log_metrics({f"fold_{name}_{k}": v for k, v in metrics.items()})
             y_true_pool.extend(yt_test)
             y_pred_pool.extend(yp_test)
+            test_index_pool.append(dm.test_window_index)
 
         agg = pd.DataFrame(per_fold)
         means = agg.mean()
@@ -140,4 +148,9 @@ class NNRunner(Runner):
         self._save_reports(y_true_pool, y_pred_pool, out_dir)
         out = pd.DataFrame(rows)
         out.to_csv(out_dir / "metrics.csv", index=False)
-        return RunResult(metrics=out, y_true=y_true_pool, y_pred=y_pred_pool)
+        return RunResult(
+            metrics=out,
+            y_true=y_true_pool,
+            y_pred=y_pred_pool,
+            test_index=np.concatenate(test_index_pool),
+        )

@@ -4,6 +4,7 @@ import torch
 from data.loaders import load_flow_data
 from models.Neural import build_neural_model
 from runner.nn_runner import NNRunner
+from utils.schema.composition import CompositionConfig, SessionSpec
 from utils.schema.data_splitting import DataSplittingConfig
 from utils.schema.models import ModelSpec
 from utils.schema.nn_train import NNTrainConfig
@@ -92,3 +93,55 @@ def test_nn_runner_lodo(tmp_path):
     )
     result = runner.run(data)
     assert set(result.metrics["fold"].astype(str)) == {"Qom", "Tehran", "mean", "std"}
+
+
+def _nn_runner(cfg, data):
+    return NNRunner(
+        cfg,
+        model_factory=lambda: build_neural_model(
+            "cnn1d", data.X.shape[1], data.y.nunique()
+        ),
+    )
+
+
+def test_nn_runner_test_index_aligns_with_predictions(tmp_path):
+    pkt = _make_packet_df()
+    pkt.to_csv(tmp_path / "packets.csv", index=False)
+    cfg = _config(tmp_path)
+    data = load_flow_data(cfg)
+    result = _nn_runner(cfg, data).run(data)
+    assert len(result.test_index) == len(result.y_true)
+    assert list(data.y.iloc[result.test_index]) == list(result.y_true)
+
+
+def test_nn_runner_lodo_test_index_pools_folds(tmp_path):
+    pkt = _make_packet_df(datasets=("Qom", "Tehran_2"))
+    pkt.to_csv(tmp_path / "packets.csv", index=False)
+    cfg = _config(tmp_path)
+    cfg.data_splitting.strategy = "leave_one_out"
+    data = load_flow_data(cfg)
+    result = _nn_runner(cfg, data).run(data)
+    assert len(result.test_index) == len(result.y_true)
+    assert list(data.y.iloc[result.test_index]) == list(result.y_true)
+    tested = set(data.flow_meta["dataset_name"].iloc[result.test_index])
+    assert tested == {"Qom", "Tehran_2"}
+
+
+def test_nn_runner_logs_composition(tmp_path):
+    pkt = _make_packet_df()
+    pkt.to_csv(tmp_path / "packets.csv", index=False)
+    cfg = _config(tmp_path)
+    t0 = 1_700_000_000
+    cfg.composition = CompositionConfig(
+        enabled=True,
+        app_groups={"streaming": ["Youtube", "Spotify"]},
+        sessions={
+            f"S-{i}": SessionSpec("Qom", t0 + i * 100, ["Youtube", "Spotify", "Gmail"])
+            for i in range(4)
+        },
+    )
+    data = load_flow_data(cfg)
+    _nn_runner(cfg, data).run(data)
+    out = tmp_path / "out" / "NN" / "cnn1d"
+    summary = pd.read_csv(out / "composition_summary.csv")
+    assert list(summary["corunner_group"]) == ["streaming", "other"]

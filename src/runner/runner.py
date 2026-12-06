@@ -36,6 +36,7 @@ class RunResult:
     y_pred: list
     # Row positions in FlowData of the pooled test predictions (aligned with
     # y_true/y_pred); None if the runner cannot map predictions back to flows.
+    # NN predicts per window of flows from one pcap: its first flow's position.
     test_index: Optional[np.ndarray] = None
 
 
