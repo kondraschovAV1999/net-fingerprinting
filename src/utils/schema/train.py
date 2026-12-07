@@ -18,6 +18,7 @@ class TrainConfig:
     zero_division: int = 0
     applications: Optional[list[str]] = None
     unknown_applications: Optional[list[str]] = None
+    unknown_same_session: bool = False
     max_pcaps_per_app: Optional[int] = None
     combined_csv: str = "data/processed/combined.csv"
     base_output_folder: str = "output"

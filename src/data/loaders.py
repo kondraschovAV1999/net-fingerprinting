@@ -15,6 +15,7 @@ from data_splitting.filter import (
     cap_pcaps_per_app,
     filter_applications,
     filter_datasets,
+    keep_unknown_in_mixed_sessions,
     relabel_unknown,
 )
 from preprocessing.feature_extraction import make_extractor, prepare_packet_dataframe
@@ -98,6 +99,25 @@ def load_flow_data(config) -> FlowData:
     ds = config.data_splitting
     if ds.datasets:
         pkt_df = filter_datasets(pkt_df, ds.datasets)
+
+    # Capture session: pcaps captured together share a capture_timestamp within a
+    # dataset. This groups flows into the mixed traces FOAP's bilevel model and
+    # segmentation operate over (falls back gracefully when columns are absent).
+    if "session" not in pkt_df.columns and "capture_timestamp" in pkt_df.columns:
+        dataset = (
+            pkt_df["dataset_name"].astype(str)
+            if "dataset_name" in pkt_df.columns
+            else "default"
+        )
+        pkt_df["session"] = (
+            dataset + "|" + pkt_df["capture_timestamp"].astype(int).astype(str)
+        )
+
+    # Open-world: keep unknown-app flows only from sessions that also hold a
+    # known app, so the rejection test sees genuinely interleaved traffic.
+    if unknown and getattr(config, "unknown_same_session", False):
+        pkt_df = keep_unknown_in_mixed_sessions(pkt_df)
+
     pkt_df = prepare_packet_dataframe(pkt_df)
 
     flow_start = pkt_df.groupby("flow_id")["time"].min()

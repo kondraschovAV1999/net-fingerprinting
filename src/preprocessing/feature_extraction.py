@@ -35,7 +35,13 @@ PERCENTILES = np.arange(10, 100, 10)
 
 #: Metadata columns carried through to ``FlowFeatureExtractor.flow_meta`` so
 #: the splitter can assign flows to pcaps/applications after feature extraction.
-META_COLUMNS = ("file_source", "application", "capture_timestamp", "dataset_name")
+META_COLUMNS = (
+    "file_source",
+    "application",
+    "capture_timestamp",
+    "dataset_name",
+    "session",
+)
 
 
 @dataclass(frozen=True)

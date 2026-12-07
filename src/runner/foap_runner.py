@@ -30,7 +30,13 @@ class FOAPRunner(Runner):
     @mlflow_run
     def run(self, data: FlowData) -> RunResult:
         t = data.flow_meta["flow_start"].to_numpy()
-        trace = data.flow_meta["file_source"].to_numpy()
+        # Trace = capture session, not individual pcap: FOAP's bilevel model and
+        # segmentation compare each flow with its neighbours in the same session.
+        trace = (
+            data.flow_meta["session"].to_numpy()
+            if "session" in data.flow_meta.columns
+            else data.flow_meta["file_source"].to_numpy()
+        )
         y = data.y.to_numpy()
         out_dir = self.output_dir()
         out_dir.mkdir(parents=True, exist_ok=True)

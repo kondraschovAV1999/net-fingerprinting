@@ -1,7 +1,7 @@
 import numpy as np
 import pandas as pd
 
-from data_splitting.filter import relabel_unknown
+from data_splitting.filter import keep_unknown_in_mixed_sessions, relabel_unknown
 from data_splitting.split import split_open_world
 from evaluation.metrics import open_world_metrics
 
@@ -46,3 +46,26 @@ def test_open_world_metrics():
     m = open_world_metrics(y_true, y_pred)
     assert abs(m["known_accuracy"] - 2 / 3) < 1e-9
     assert abs(m["unknown_rejection_rate"] - 0.5) < 1e-9
+
+
+def test_keep_unknown_in_mixed_sessions():
+    df = pd.DataFrame(
+        {
+            "application": ["Gmail", "unknown", "unknown", "unknown"],
+            "session": ["S1", "S1", "S2", "S3"],
+        }
+    )
+    out = keep_unknown_in_mixed_sessions(df)
+    # S1 holds a known app + unknown -> kept; S2/S3 are unknown-only -> dropped
+    assert list(out["session"]) == ["S1", "S1"]
+    assert list(out["application"]) == ["Gmail", "unknown"]
+
+
+def test_keep_unknown_in_mixed_sessions_noop_without_session_column():
+    df = pd.DataFrame({"application": ["Gmail", "unknown"]})
+    assert len(keep_unknown_in_mixed_sessions(df)) == 2
+
+
+def test_keep_unknown_in_mixed_sessions_noop_without_unknown():
+    df = pd.DataFrame({"application": ["Gmail", "Telegram"], "session": ["S1", "S1"]})
+    assert len(keep_unknown_in_mixed_sessions(df)) == 2

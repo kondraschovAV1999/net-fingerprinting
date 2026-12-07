@@ -70,3 +70,22 @@ def cap_pcaps_per_app(
     )
     kept = pcap_info.groupby("application", sort=False).head(max_pcaps_per_app)
     return pkt_df[pkt_df["file_source"].isin(kept["file_source"])].copy()
+
+
+def keep_unknown_in_mixed_sessions(pkt_df: pd.DataFrame) -> pd.DataFrame:
+    """Drop unknown flows from sessions that contain no known app.
+
+    Open-world rejection is only meaningful when the "unknown" apps interleave
+    with known apps in the same capture session; otherwise unknown flows sit in
+    their own sessions and are trivially separable. Requires a ``session``
+    column and ``application == "unknown"`` for the relabeled apps. Returns the
+    input unchanged if either is absent.
+    """
+    if "session" not in pkt_df.columns:
+        return pkt_df
+    unknown = pkt_df["application"].astype(str).eq("unknown")
+    if not unknown.any():
+        return pkt_df
+    sessions_with_known = set(pkt_df.loc[~unknown, "session"].dropna())
+    drop = unknown & ~pkt_df["session"].isin(sessions_with_known)
+    return pkt_df[~drop].copy()
