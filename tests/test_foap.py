@@ -2,8 +2,15 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from models.foap import (FOAP, N_FEATURES, flow_feature_matrix, foap_features, segment,
-                         segment_similarity, window_mean)
+from models.foap import (
+    FOAP,
+    N_FEATURES,
+    flow_feature_matrix,
+    foap_features,
+    segment,
+    segment_similarity,
+    window_mean,
+)
 
 # Toy flow: out 100B @0.0s, in 1500B @0.5s, in 1500B @1.5s, out 60B @2.0s
 T = [0.0, 0.5, 1.5, 2.0]
@@ -45,12 +52,14 @@ def test_single_packet_flow_is_finite():
 
 
 def test_flow_feature_matrix_one_row_per_flow():
-    pkt_df = pd.DataFrame({
-        "flow_id": ["a"] * 4 + ["b"] * 2,
-        "time": T + [5.0, 5.1],
-        "len": SIZE + [80, 90],
-        "direction": [1, -1, -1, 1, 1, -1],  # +1 = sent by device
-    })
+    pkt_df = pd.DataFrame(
+        {
+            "flow_id": ["a"] * 4 + ["b"] * 2,
+            "time": T + [5.0, 5.1],
+            "len": SIZE + [80, 90],
+            "direction": [1, -1, -1, 1, 1, -1],  # +1 = sent by device
+        }
+    )
     matrix = flow_feature_matrix(pkt_df)
     assert matrix.shape == (2, N_FEATURES)
     assert np.allclose(matrix.loc["a"].to_numpy(), foap_features(T, SIZE, INBOUND))
@@ -61,7 +70,9 @@ def test_window_mean_stays_within_trace_and_window():
     t = np.array([0.0, 5.0, 30.0, 0.0])
     trace = np.array(["a", "a", "a", "b"])
     # flow 0 sees flows 0,1; flow 1 sees 0,1; flow 2 only itself; flow 3 is alone in trace b
-    assert window_mean(q, t, trace, half_width=10).tolist() == pytest.approx([0.5, 0.5, 1.0, 0.0])
+    assert window_mean(q, t, trace, half_width=10).tolist() == pytest.approx(
+        [0.5, 0.5, 1.0, 0.0]
+    )
 
 
 def test_segment_splits_two_clear_blocks():
@@ -86,7 +97,9 @@ def test_segment_similarity_matches_hand_computation():
     q = np.array([0.9, 0.6, 0.7, 0.2, 0.0])
     pattern = np.array([0, 0, 1, 0, 0])
     seg = np.array([0, 0, 0, 1, 1])
-    assert segment_similarity(q, pattern, seg).tolist() == pytest.approx([0.6, 0.6, 0.6, 0.0, 0.0])
+    assert segment_similarity(q, pattern, seg).tolist() == pytest.approx(
+        [0.6, 0.6, 0.6, 0.0, 0.0]
+    )
 
 
 def _synthetic_flows(n_per_app=60, seed=0):
@@ -112,4 +125,11 @@ def test_foap_returns_unknown_when_no_model_accepts():
     F, y, t, trace = _synthetic_flows()
     model = FOAP().fit(F, y, t, trace)
     labels = model.predict(F, t, trace, threshold=1.0)  # no probability exceeds 1.0
+    assert (labels == -1).all()
+
+
+def test_foap_constructor_threshold_controls_rejection():
+    F, y, t, trace = _synthetic_flows()
+    model = FOAP(threshold=1.5).fit(F, y, t, trace)
+    labels = model.predict(F, t, trace)  # no threshold arg -> uses self.threshold
     assert (labels == -1).all()

@@ -137,6 +137,73 @@ python train.py --multirun training=foap models=foap/default \
 `combined.csv` produce folds; absent groups are skipped with a warning. Set
 `train_datasets`/`test_datasets` for a fixed single split.
 
+## Open-world evaluation
+
+Classify known apps **and** reject unknown apps (never seen in training).
+Unknown apps are relabeled to `"unknown"` and routed to test/val only.
+
+Config (`config/default.yaml`):
+
+```yaml
+applications: [ "Duolingo", "Google Drive", "LinkedIn"]   # known
+unknown_applications: [ "Youtube", "Spotify" ]              # -> "unknown"
+unknown_same_session: true                                   # keep unknown only from sessions with a known app
+objective: rejection_x_known_f1                             # or unknown_rejection_rate / known_f1_macro
+```
+
+Run:
+
+```bash
+python train.py training=foap
+```
+
+Only **FOAP** rejects unknowns (rejection threshold → `"unknown"`). ML/NN always
+predict a known class, so their `unknown_rejection_rate = 0`.
+
+- **Split**: known apps → train/val/test (chronological per app); unknown →
+  50/50 val/test (never train).
+- **Metrics**: `known_accuracy`, `known_f1_macro`, `unknown_rejection_rate`,
+  `rejection_x_known_f1` (= rejection × known F1).
+- The pcap → split assignment is logged to
+  `output/FOAP/foap/split_assignment.csv`.
+- Rejection threshold is a FOAP hyperparameter (`models.params.threshold`,
+  default 0.5), tuned with the other FOAP params:
+
+```bash
+python train.py --multirun training=foap models=foap/default \
+  hydra/sweeper=optuna hyperparams=foap objective=rejection_x_known_f1
+```
+
+## Visualization
+
+Compare metrics across MLflow runs with `visualize.py`. Filter runs by an
+MLflow **tag** instead of listing run names:
+
+```bash
+python visualize.py tag=dataset=Qom
+python visualize.py tag=framework=foap
+```
+
+Output: `output/<experiment>/<tag>/figures/<metric>.pdf`, bars sorted by value
+(best first). Config in `config/visualization/default.yaml`:
+
+```yaml
+tag: "dataset=Qom"
+metrics: ["test_macro_f1", "test_accuracy"]
+```
+
+Available tags: `framework` (`ml`/`nn`/`foap`), `dataset` (`Qom`, `all`,
+`leave_one_out`).
+
+## RQ2 (cross-environment) + Bandwidth
+
+`rq2_bandwidth.py` reproduces the notebook's RQ2 (train on Qom, evaluate on
+Tehran_1 / Iraq) and bandwidth analyses:
+
+```bash
+python rq2_bandwidth.py
+```
+
 View the experiment UI:
 
 ```bash

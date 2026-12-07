@@ -46,11 +46,14 @@ defaults:
 | Key | Default | Description |
 |-----|---------|-------------|
 | `applications` | `[]` | Restrict training to these applications (case-insensitive); `[]` = all |
+| `unknown_applications` | `null` | Open-world: apps relabeled to `"unknown"` and never trained on; `null` = closed-world |
+| `unknown_same_session` | `false` | Keep unknown flows only from sessions that also contain a known app |
 | `max_pcaps_per_app` | `null` | Cap pcaps per application (oldest first); `null` = no limit |
 | `combined_csv` | `data/processed/combined.csv` | Input file (output of the `main.py` pipeline) |
 | `base_output_folder` | `output` | Root for all model outputs |
 | `tracking_uri` | `sqlite:///mlflow.db` | MLflow backend store |
 | `zero_division` | `0` | Value for F1/precision/recall on classes with no predictions |
+| `objective` | `macro_f1` | Metric maximized by hyperparameter tuning on the validation split (e.g. `unknown_rejection_rate`, `rejection_x_known_f1`) |
 
 ### Training group — `config/training/{ml,nn,foap}.yaml`
 
@@ -132,17 +135,22 @@ hyperparam is declared here so Hydra struct-mode overrides work.
 ```yaml
 name: foap
 params:
-  n_min: 26
-  tau_min: 5.0
-  lam: 1.8797194169059896
-  delta: 0.4
-  s_min: 0.08
-  s_max: 0.45
-  window: 5.0
-  q_min: 0.3
+  n_min: 27
+  tau_min: 40.0
+  lam: 0.46
+  delta: 0.2
+  s_min: 0.06
+  s_max: 0.35
+  window: 45.0
+  q_min: 0.6
+  threshold: 0.5   # rejection threshold
 ```
 
-FOAP is evaluated **closed-world** (`predict_scores(...).argmax(1)`, no `-1`).
+FOAP is **open-world**: a flow whose highest app score is `<= threshold` is
+predicted `"unknown"` (rejected). `threshold` is a tunable hyperparameter
+(`models.params.threshold`); the other params control the bilevel model and
+structural-similarity filtering. Values shown are defaults and change when you
+run hyperparameter tuning.
 
 ---
 
@@ -175,6 +183,41 @@ python train.py data_splitting=leave_one_out               # full LOO
 python train.py data_splitting=leave_one_out \
   data_splitting.train_datasets=[Qom] data_splitting.test_datasets=[Tehran_2,Iraq]
 ```
+
+## Open-world evaluation
+
+Open-world classifies known apps and rejects unknown apps. Set
+`unknown_applications` in `config/default.yaml`; those apps are relabeled to
+`"unknown"` and never used for training.
+
+### Split (`split_open_world`)
+
+- Known apps → train/val/test, chronological per app.
+- Unknown → 50/50 val/test, chronological (never train).
+
+So rejection is tuned on val and reported on a comparable test set. The
+pcap → split assignment is logged to
+`output/<MODEL_TYPE>/<model_name>/split_assignment.csv`.
+
+### Metrics (`evaluation.metrics.open_world_metrics`)
+
+| Metric | Meaning |
+|--------|---------|
+| `known_accuracy` | Accuracy on known flows only |
+| `known_f1_macro` | Macro-F1 over known classes (a rejected known flow counts as a miss) |
+| `unknown_rejection_rate` | Fraction of unknown flows predicted `"unknown"` |
+| `rejection_x_known_f1` | Product = rejection × known F1 (single balancing score) |
+
+`objective` selects which metric hyperparameter tuning maximizes on the
+validation split, e.g. `objective=rejection_x_known_f1`.
+
+### Rejection
+
+Only FOAP has a rejection mechanism (threshold → `"unknown"`). ML/NN always
+predict a known class (`unknown_rejection_rate = 0`). FOAP's threshold is
+`models.params.threshold` (default 0.5), tunable with the other FOAP params.
+
+---
 
 ## Preprocessing — `config/preprocessing/default.yaml`
 
@@ -220,6 +263,8 @@ class TrainConfig:
     preprocessing: PreprocessingConfig = field(default_factory=PreprocessingConfig)
     zero_division: int = 0
     applications: Optional[list[str]] = None
+    unknown_applications: Optional[list[str]] = None
+    unknown_same_session: bool = False
     max_pcaps_per_app: Optional[int] = None
     combined_csv: str = "data/processed/combined.csv"
     base_output_folder: str = "output"
@@ -280,9 +325,12 @@ Unknown flavor → `ValueError`. A flavor whose framework is not installed →
   `data_splitting.strategy`, `learning_rate`), plus `framework`
   (`ml`/`nn`/`foap`). Tags: `dataset` (derived from `data_splitting.datasets` or
   `"leave_one_out"`/`"all"`), `framework`.
-- **Metrics:** `accuracy`, `macro_f1`, `weighted_f1`. Holdout logs
-  `train_*`/`val_*`/`test_*` (ml/foap) or `val_*`/`test_*` (nn); CV/LOO log
-  `fold_<name>_*` plus `mean_*`/`std_*`.
+- **Metrics:** `accuracy`, `macro_f1`, `weighted_f1`. Open-world adds
+  `known_accuracy`, `known_f1_macro`, `unknown_rejection_rate`,
+  `rejection_x_known_f1`. Holdout logs `train_*`/`val_*`/`test_*` (ml/foap) or
+  `val_*`/`test_*` (nn); CV/LOO log `fold_<name>_*` plus `mean_*`/`std_*`.
+- **Split assignment:** `split_assignment.csv` (one row per pcap with its
+  `train`/`val`/`test` split) in `output/<MODEL_TYPE>/<model_name>/`.
 - **Artifacts:** confusion matrix figure (`confusion_matrix.png`) + CSV.
 - **Per-run outputs** in `output/<MODEL_TYPE>/<model_name>/` where
   `MODEL_TYPE` is `ML`, `NN`, or `FOAP`:
@@ -298,3 +346,31 @@ mlflow ui --backend-store-uri sqlite:///mlflow.db
 
 `mlflow ui` and `mlflow server` are equivalent here; both read the SQLite
 store and serve the local `./mlruns/` artifacts.
+
+---
+
+## Visualization
+
+`python visualize.py` compares metrics across MLflow runs. Filter runs by an
+MLflow **tag** (instead of listing run names) or by run names.
+
+Config `config/visualization/default.yaml`:
+
+| Key | Default | Description |
+|-----|---------|-------------|
+| `tracking_uri` | `sqlite:///mlflow.db` | MLflow backend store |
+| `experiment_name` | `net-fingerprinting` | Experiment to search |
+| `tag` | `""` | Filter runs by tag `key=value` (e.g. `framework=foap`, `dataset=Qom`) |
+| `run_names` | `[]` | Fallback: run names (used when `tag` is empty) |
+| `metrics` | `[]` | Metric columns to plot (one PDF each) |
+| `base_output_dir` | `output` | Root for figures |
+
+```bash
+python visualize.py tag=dataset=Qom
+python visualize.py tag=framework=foap
+```
+
+Output: `output/<experiment>/<tag>/figures/<metric>.pdf` (tag mode, `=` → `_`)
+or `output/<experiment>/figures/<metric>.pdf` (run-name mode). Bars are sorted
+by metric value descending. When a tag matches multiple runs of the same model,
+bars are labeled with the full run name.

@@ -10,14 +10,15 @@ defaults:
 
 # Shared across ml / nn / foap.
 #applications: ["Youtube", "Spotify", "Google Drive", "Instagram", "Google Play Store",  "Google Chrome", "Perplexity","Copilot", "Microsoft Edge", "Opera Mini", "Skype", "Telegram", "Whatsapp Messenger", "Eitaa", "Gmail", "Email"]
-applications: [ "Duolingo", "Google Drive", "LinkedIn"]
+applications: [ "Duolingo", "Google Drive", "LinkedIn", ]
 # Open-world: apps relabeled to "unknown" and routed to test only. null = closed-world.
-unknown_applications: [ "Youtube", "Spotify" ]
+#unknown_applications: [ "Youtube", "Spotify", "Google Chrome" ]
 # Keep unknown-app flows only from sessions that also contain a known app.
 unknown_same_session: true
 #max_pcaps_per_app: null
 combined_csv: data/processed/combined.csv
 base_output_folder: output
 tracking_uri: sqlite:///mlflow.db
-experiment_name: rq3
+experiment_name: rq1
 zero_division: 0
+#objective: rejection_x_known_f1

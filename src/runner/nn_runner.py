@@ -32,7 +32,9 @@ class NNRunner(Runner):
         cfg = self.config
         ds = cfg.data_splitting
         if "unknown" in set(data.y):
-            train_idx, test_idx = split_open_world(data.flow_meta, ds.test_size)
+            train_idx, _val_idx, test_idx = split_open_world(
+                data.flow_meta, ds.test_size, ds.val_size
+            )
             return self._run_single(data, train_idx, test_idx)
         if ds.strategy == "leave_one_out":
             if ds.test_datasets is None and ds.train_datasets is None:

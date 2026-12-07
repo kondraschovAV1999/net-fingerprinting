@@ -1,11 +1,15 @@
-# Visualization entry point: compare metrics across MLflow runs (matched by run name).
-# Edit run_names and metrics, or override on the CLI, e.g.
-#   python visualize.py run_names=[foap-7dadd90a,gru-8b197a5e] metrics=[test_macro_f1]
+# Visualization entry point: compare metrics across MLflow runs.
+# Filter by an MLflow tag (key=value) instead of listing run names, e.g.
+#   python visualize.py tag=framework=foap
+#   python visualize.py tag=dataset=Qom
+# Available tags: framework (ml|nn|foap), dataset (Qom | all | leave_one_out).
+# Output is written to <base_output_dir>/<experiment>/<tag>/figures/<metric>.pdf.
 tracking_uri: sqlite:///mlflow.db
-experiment_name: net-fingerprinting
+experiment_name: rq1
 base_output_dir: output
-run_names: ["foap-7dadd90a", "gru-8b197a5e"]
-metrics: ["test_macro_f1"]
+tag: "dataset=Qom,Iraq"
+run_names: []  # ignored when tag is set
+metrics: ["test_macro_f1", "test_accuracy"]
 
 hydra:
   job:

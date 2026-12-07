@@ -1,6 +1,6 @@
 import pytest
 
-from visualization.mlflow_data import fetch_runs
+from visualization.mlflow_data import fetch_runs, fetch_runs_by_tag
 
 
 class _FakeInfo:
@@ -31,7 +31,7 @@ class _FakeClient:
     def get_experiment_by_name(self, experiment_name):
         return _FakeExperiment()
 
-    def search_runs(self, experiment_ids, filter_string, output_format):
+    def search_runs(self, experiment_ids, filter_string, output_format="pandas"):
         name = filter_string.split("'")[1]
         return self._runs.get(name, [])
 
@@ -143,3 +143,51 @@ def test_fetch_runs_raises_on_missing_experiment(monkeypatch):
 
     with pytest.raises(ValueError):
         fetch_runs("sqlite:///x", "nope", ["foap-aaa"], ["test_accuracy"])
+
+
+def test_fetch_runs_by_tag_builds_dataframe(monkeypatch):
+    client = _FakeClient({"foap": [_FakeRun("foap-aaa", {"test_accuracy": 0.9})]})
+    _patch(monkeypatch, client)
+
+    df = fetch_runs_by_tag(
+        "sqlite:///x", "net-fingerprinting", "framework=foap", ["test_accuracy"]
+    )
+
+    assert df["model"].tolist() == ["foap"]
+    assert df["label"].tolist() == ["foap"]
+    assert df["run_name"].tolist() == ["foap-aaa"]
+    assert df["test_accuracy"].tolist() == [0.9]
+
+
+def test_fetch_runs_by_tag_labels_duplicate_models_by_run_name(monkeypatch):
+    client = _FakeClient(
+        {
+            "foap": [
+                _FakeRun("foap-aaa", {"test_accuracy": 0.9}),
+                _FakeRun("foap-bbb", {"test_accuracy": 0.8}),
+            ]
+        }
+    )
+    _patch(monkeypatch, client)
+
+    df = fetch_runs_by_tag(
+        "sqlite:///x", "net-fingerprinting", "framework=foap", ["test_accuracy"]
+    )
+
+    assert df["label"].tolist() == ["foap-aaa", "foap-bbb"]
+
+
+def test_fetch_runs_by_tag_raises_on_bad_tag(monkeypatch):
+    _patch(monkeypatch, _FakeClient({}))
+    with pytest.raises(ValueError):
+        fetch_runs_by_tag(
+            "sqlite:///x", "net-fingerprinting", "nokey", ["test_accuracy"]
+        )
+
+
+def test_fetch_runs_by_tag_raises_on_no_matches(monkeypatch):
+    _patch(monkeypatch, _FakeClient({}))
+    with pytest.raises(ValueError):
+        fetch_runs_by_tag(
+            "sqlite:///x", "net-fingerprinting", "framework=foap", ["test_accuracy"]
+        )

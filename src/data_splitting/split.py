@@ -204,11 +204,14 @@ def cross_validate_by_pcap(
 def split_open_world(
     flow_meta: pd.DataFrame,
     test_size: float = 0.15,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Return ``(train_idx, test_idx)`` for open-world evaluation.
+    val_size: float = 0.15,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Return ``(train_idx, val_idx, test_idx)`` for open-world evaluation.
 
-    Known apps (``application != "unknown"``) are split chronologically into
-    train/test; all ``"unknown"`` flows are appended to test.
+    Known apps (``application != "unknown"``) are split chronologically per app
+    into train/val/test. Unknown flows are split evenly (50/50) between val and
+    test, chronologically (never train), so rejection is tuned on val and
+    reported on a comparable test set.
     """
     required = {"file_source", "application", "capture_timestamp"}
     missing = required - set(flow_meta.columns)
@@ -220,7 +223,24 @@ def split_open_world(
     known_pos = np.where(~unknown_mask)[0]
     unknown_pos = np.where(unknown_mask)[0]
 
-    tr_rel, te_rel = split_by_pcap(meta[~unknown_mask], test_size)
-    train_idx = known_pos[tr_rel]
-    test_idx = np.concatenate([known_pos[te_rel], unknown_pos])
-    return train_idx, test_idx
+    # Known apps: chronological train/val/test (nested pcap split).
+    known = meta[~unknown_mask]
+    trainval_rel, test_known_rel = split_by_pcap(known, test_size)
+    trainval_idx = known_pos[trainval_rel]
+    test_known_idx = known_pos[test_known_rel]
+
+    trainval_meta = meta.iloc[trainval_idx].reset_index(drop=True)
+    train_rel, val_known_rel = split_by_pcap(trainval_meta, val_size)
+    train_idx = trainval_idx[train_rel]
+    val_known_idx = trainval_idx[val_known_rel]
+
+    # Unknown: split evenly (50/50) between val and test, chronological (newest
+    # -> test), so rejection is measured on comparable unknown sets in both.
+    unknown = meta[unknown_mask]
+    val_unknown_rel, test_unknown_rel = split_by_pcap(unknown, 0.5)
+    val_unknown_idx = unknown_pos[val_unknown_rel]
+    test_unknown_idx = unknown_pos[test_unknown_rel]
+
+    val_idx = np.concatenate([val_known_idx, val_unknown_idx])
+    test_idx = np.concatenate([test_known_idx, test_unknown_idx])
+    return train_idx, val_idx, test_idx

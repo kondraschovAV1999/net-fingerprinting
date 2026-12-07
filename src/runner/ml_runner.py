@@ -33,9 +33,11 @@ class MLRunner(Runner):
 
         ds = self.config.data_splitting
         if "unknown" in set(data.y):
-            train_idx, test_idx = split_open_world(data.flow_meta, ds.test_size)
+            train_idx, val_idx, test_idx = split_open_world(
+                data.flow_meta, ds.test_size, ds.val_size
+            )
             rows, y_true, y_pred = self._run_open_world(
-                data, le, y_enc, train_idx, test_idx
+                data, le, y_enc, train_idx, val_idx, test_idx
             )
             test_index = test_idx
         elif ds.strategy == "leave_one_out":
@@ -92,6 +94,7 @@ class MLRunner(Runner):
         return train_val_idx[tr_rel], train_val_idx[val_rel]
 
     def _run_holdout(self, data, le, y_enc, train_idx, val_idx, test_idx):
+        self._log_split_assignment(data, train_idx, val_idx, test_idx)
         model = self._train(data.X.iloc[train_idx], y_enc[train_idx])
         m_train = self._evaluate(model, data, le, train_idx)
         m_val = self._evaluate(model, data, le, val_idx)
@@ -107,18 +110,24 @@ class MLRunner(Runner):
         ]
         return rows, data.y.iloc[test_idx].to_numpy(), np.asarray(pred_test)
 
-    def _run_open_world(self, data, le, y_enc, train_idx, test_idx):
+    def _run_open_world(self, data, le, y_enc, train_idx, val_idx, test_idx):
+        self._log_split_assignment(data, train_idx, val_idx, test_idx)
         model = self._train(data.X.iloc[train_idx], y_enc[train_idx])
         m_train = self._evaluate(model, data, le, train_idx)
+        m_val = self._evaluate(model, data, le, val_idx)
+        pred_val = self._predict(model, data.X.iloc[val_idx], le)
+        m_val.update(open_world_metrics(data.y.iloc[val_idx].to_numpy(), pred_val))
         pred_test = self._predict(model, data.X.iloc[test_idx], le)
         m_test = compute_metrics(
             data.y.iloc[test_idx], pred_test, zero_division=self.config.zero_division
         )
         m_test.update(open_world_metrics(data.y.iloc[test_idx].to_numpy(), pred_test))
         mlflow.log_metrics({f"train_{k}": v for k, v in m_train.items()})
+        mlflow.log_metrics({f"val_{k}": v for k, v in m_val.items()})
         mlflow.log_metrics({f"test_{k}": v for k, v in m_test.items()})
         rows = [
             {"model": self.model_name, "split": "train", **m_train},
+            {"model": self.model_name, "split": "val", **m_val},
             {"model": self.model_name, "split": "test", **m_test},
         ]
         return rows, data.y.iloc[test_idx].to_numpy(), np.asarray(pred_test)

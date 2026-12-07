@@ -15,6 +15,7 @@ from sklearn.metrics import (
     accuracy_score,
     classification_report,
     confusion_matrix,
+    f1_score,
     precision_recall_fscore_support,
 )
 
@@ -109,21 +110,46 @@ def accuracy(y_true: Any, y_pred: Any) -> float:
     return float(accuracy_score(y_true, y_pred))
 
 
-def open_world_metrics(y_true: Any, y_pred: Any) -> dict[str, float]:
-    """Return open-world metrics: ``known_accuracy`` + ``unknown_rejection_rate``."""
+def open_world_metrics(
+    y_true: Any, y_pred: Any, zero_division: int = 0
+) -> dict[str, float]:
+    """Return open-world metrics.
+
+    ``known_accuracy`` and ``known_f1_macro`` measure classification of known
+    flows (a known flow predicted ``"unknown"`` counts as a miss).
+    ``unknown_rejection_rate`` measures how often unknown flows are rejected.
+    ``rejection_x_known_f1`` is their product: a single score balancing
+    rejecting unknowns against classifying knowns.
+    """
     y_true = np.asarray(y_true)
     y_pred = np.asarray(y_pred)
     known = y_true != "unknown"
     unknown = ~known
-    known_accuracy = (
-        float((y_pred[known] == y_true[known]).mean()) if known.any() else 0.0
-    )
+
+    if known.any():
+        known_accuracy = float((y_pred[known] == y_true[known]).mean())
+        known_labels = sorted(set(y_true[known]))
+        known_f1 = float(
+            f1_score(
+                y_true[known],
+                y_pred[known],
+                labels=known_labels,
+                average="macro",
+                zero_division=zero_division,
+            )
+        )
+    else:
+        known_accuracy = 0.0
+        known_f1 = 0.0
+
     unknown_rejection = (
         float((y_pred[unknown] == "unknown").mean()) if unknown.any() else 0.0
     )
     return {
         "known_accuracy": known_accuracy,
+        "known_f1_macro": known_f1,
         "unknown_rejection_rate": unknown_rejection,
+        "rejection_x_known_f1": unknown_rejection * known_f1,
     }
 
 

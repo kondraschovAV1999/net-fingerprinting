@@ -33,10 +33,14 @@ def test_relabel_unknown_none_keeps_data():
     assert relabel_unknown(df, []) is df
 
 
-def test_split_open_world_routes_unknown_to_test():
+def test_split_open_world_routes_unknown_to_val_and_test():
     meta = _flow_meta()
-    train, test = split_open_world(meta, test_size=0.5)
+    train, val, test = split_open_world(meta, test_size=0.5, val_size=0.15)
     assert "unknown" not in set(meta.iloc[train]["application"])
+    assert "unknown" in set(meta.iloc[val]["application"])
+    assert "unknown" in set(meta.iloc[test]["application"])
+    assert set(meta.iloc[train]["application"]) == {"Gmail", "Telegram"}
+    assert set(meta.iloc[val]["application"]) == {"Gmail", "Telegram", "unknown"}
     assert set(meta.iloc[test]["application"]) == {"Gmail", "Telegram", "unknown"}
 
 
@@ -45,7 +49,9 @@ def test_open_world_metrics():
     y_pred = np.array(["Gmail", "Telegram", "Telegram", "unknown", "Gmail"])
     m = open_world_metrics(y_true, y_pred)
     assert abs(m["known_accuracy"] - 2 / 3) < 1e-9
+    assert abs(m["known_f1_macro"] - 2 / 3) < 1e-9
     assert abs(m["unknown_rejection_rate"] - 0.5) < 1e-9
+    assert abs(m["rejection_x_known_f1"] - 1 / 3) < 1e-9
 
 
 def test_keep_unknown_in_mixed_sessions():

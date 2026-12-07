@@ -205,6 +205,40 @@ class Runner(ABC):
             out_dir / "confusion_matrix.csv"
         )
 
+    def _log_split_assignment(self, data, train_idx, val_idx, test_idx) -> None:
+        """Persist the pcap -> split assignment (train/val/test) for auditability."""
+        meta = data.flow_meta.reset_index(drop=True)
+        assign = pd.Series("", index=meta.index, dtype=object)
+        for name, idx in (
+            ("train", train_idx),
+            ("val", val_idx),
+            ("test", test_idx),
+        ):
+            if idx is not None and len(idx):
+                assign.iloc[idx] = name
+        cols = ["file_source", "application"]
+        for extra in ("dataset_name", "capture_timestamp", "session"):
+            if extra in meta.columns:
+                cols.append(extra)
+        table = meta[cols].copy()
+        table["split"] = assign.to_numpy()
+        table = (
+            table.drop_duplicates("file_source")
+            .sort_values(["split", "file_source"])
+            .reset_index(drop=True)
+        )
+        out_dir = self.output_dir()
+        out_dir.mkdir(parents=True, exist_ok=True)
+        path = out_dir / "split_assignment.csv"
+        table.to_csv(path, index=False)
+        mlflow.log_artifact(str(path))
+        logger.info(
+            "Split assignment (%d pcaps) -> %s\n%s",
+            len(table),
+            path,
+            table.to_string(index=False),
+        )
+
     def _write_metadata(self, result: RunResult) -> None:
         out_dir = self.output_dir()
         out_dir.mkdir(parents=True, exist_ok=True)

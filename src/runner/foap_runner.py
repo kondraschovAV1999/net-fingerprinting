@@ -43,9 +43,11 @@ class FOAPRunner(Runner):
 
         ds = self.config.data_splitting
         if "unknown" in set(data.y):
-            train_idx, test_idx = split_open_world(data.flow_meta, ds.test_size)
+            train_idx, val_idx, test_idx = split_open_world(
+                data.flow_meta, ds.test_size, ds.val_size
+            )
             rows, y_true, y_pred = self._run_open_world(
-                data, y, t, trace, train_idx, test_idx
+                data, y, t, trace, train_idx, val_idx, test_idx
             )
             test_index = test_idx
         elif ds.strategy == "leave_one_out":
@@ -90,7 +92,7 @@ class FOAPRunner(Runner):
         scores = model.predict_scores(X, t, trace, filtering=self.config.filtering)
         best = scores.argmax(axis=1)
         labels = model.apps_[best].astype(object)
-        labels[scores.max(axis=1) == 0] = "unknown"
+        labels[scores.max(axis=1) <= model.threshold] = "unknown"
         return labels
 
     @staticmethod
@@ -144,6 +146,7 @@ class FOAPRunner(Runner):
         return train_val_idx[tr_rel], train_val_idx[val_rel]
 
     def _run_holdout(self, data, y, t, trace, train_idx, val_idx, test_idx):
+        self._log_split_assignment(data, train_idx, val_idx, test_idx)
         model = self._fit(
             data.X.iloc[train_idx].to_numpy(),
             y[train_idx],
@@ -167,7 +170,8 @@ class FOAPRunner(Runner):
         ]
         return rows, y[test_idx].tolist(), pred_test.tolist()
 
-    def _run_open_world(self, data, y, t, trace, train_idx, test_idx):
+    def _run_open_world(self, data, y, t, trace, train_idx, val_idx, test_idx):
+        self._log_split_assignment(data, train_idx, val_idx, test_idx)
         model = self._fit(
             data.X.iloc[train_idx].to_numpy(),
             y[train_idx],
@@ -176,15 +180,22 @@ class FOAPRunner(Runner):
         )
         self._log_patterns(model)
         m_train = self._evaluate(model, data, y, t, trace, train_idx)
+        m_val = self._evaluate(model, data, y, t, trace, val_idx)
+        pred_val = self._predict(
+            model, data.X.iloc[val_idx].to_numpy(), t[val_idx], trace[val_idx]
+        )
+        m_val.update(open_world_metrics(y[val_idx], pred_val))
         m_test = self._evaluate(model, data, y, t, trace, test_idx)
         pred_test = self._predict(
             model, data.X.iloc[test_idx].to_numpy(), t[test_idx], trace[test_idx]
         )
         m_test.update(open_world_metrics(y[test_idx], pred_test))
         mlflow.log_metrics({f"train_{k}": v for k, v in m_train.items()})
+        mlflow.log_metrics({f"val_{k}": v for k, v in m_val.items()})
         mlflow.log_metrics({f"test_{k}": v for k, v in m_test.items()})
         rows = [
             {"model": self.model_name, "split": "train", **m_train},
+            {"model": self.model_name, "split": "val", **m_val},
             {"model": self.model_name, "split": "test", **m_test},
         ]
         return rows, y[test_idx].tolist(), pred_test.tolist()

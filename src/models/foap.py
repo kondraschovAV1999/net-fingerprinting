@@ -40,7 +40,9 @@ def _temporal(t: np.ndarray, t0: float) -> np.ndarray:
     if len(t) == 0:
         return np.zeros(13)
     iat = np.diff(t) if len(t) > 1 else np.zeros(1)
-    return np.r_[iat.mean(), iat.max(), iat.min(), iat.std(), np.percentile(t - t0, PERCENTILES)]
+    return np.r_[
+        iat.mean(), iat.max(), iat.min(), iat.std(), np.percentile(t - t0, PERCENTILES)
+    ]
 
 
 def _size(s: np.ndarray) -> np.ndarray:
@@ -48,8 +50,17 @@ def _size(s: np.ndarray) -> np.ndarray:
     if len(s) == 0:
         return np.zeros(17)
     varies = np.ptp(s) > 0  # skew/kurtosis are undefined for constant sizes; use 0
-    return np.r_[s.mean(), s.max(), s.min(), median_abs_deviation(s), s.std(), s.var(),
-                 skew(s) if varies else 0.0, kurtosis(s) if varies else 0.0, np.percentile(s, PERCENTILES)]
+    return np.r_[
+        s.mean(),
+        s.max(),
+        s.min(),
+        median_abs_deviation(s),
+        s.std(),
+        s.var(),
+        skew(s) if varies else 0.0,
+        kurtosis(s) if varies else 0.0,
+        np.percentile(s, PERCENTILES),
+    ]
 
 
 def foap_features(t, size, inbound) -> np.ndarray:
@@ -72,18 +83,32 @@ def foap_features(t, size, inbound) -> np.ndarray:
     duration = t[-1] - t0
     n_in = int(inbound.sum())
 
-    general = [n_in, n - n_in, n, n_in / n, (n - n_in) / n,
-               size[inbound].sum(), size[~inbound].sum(), duration]
+    general = [
+        n_in,
+        n - n_in,
+        n,
+        n_in / n,
+        (n - n_in) / n,
+        size[inbound].sum(),
+        size[~inbound].sum(),
+        duration,
+    ]
 
     # f(x) linearly interpolates the running sum of directions (+1 inbound, -1 outbound),
     # sampled at the centres of 20 equal bins over (0, n)
     direction = np.where(inbound, 1, -1)
-    interactive = np.interp((np.arange(20) + 0.5) * n / 20, np.arange(n + 1), np.r_[0, np.cumsum(direction)])
+    interactive = np.interp(
+        (np.arange(20) + 0.5) * n / 20, np.arange(n + 1), np.r_[0, np.cumsum(direction)]
+    )
 
-    counts = np.histogram(t - t0, bins=np.arange(0, np.floor(duration) + 2))[0]  # 1-second windows
+    counts = np.histogram(t - t0, bins=np.arange(0, np.floor(duration) + 2))[
+        0
+    ]  # 1-second windows
     rate = [counts.mean(), counts.max(), counts.min(), np.median(counts), counts.std()]
 
-    temporal = np.r_[_temporal(t, t0), _temporal(t[inbound], t0), _temporal(t[~inbound], t0)]
+    temporal = np.r_[
+        _temporal(t, t0), _temporal(t[inbound], t0), _temporal(t[~inbound], t0)
+    ]
     sizes = np.r_[_size(size[inbound]), _size(size[~inbound]), _size(size)]
 
     return np.r_[general, interactive, rate, temporal, sizes]
@@ -99,10 +124,14 @@ def flow_feature_matrix(pkt_df: pd.DataFrame) -> pd.DataFrame:
     """
     pkt_df = pkt_df.sort_values(["flow_id", "time"])
     features = {
-        flow_id: foap_features(g["time"].to_numpy(), g["len"].to_numpy(), g["direction"].to_numpy() < 0)
+        flow_id: foap_features(
+            g["time"].to_numpy(), g["len"].to_numpy(), g["direction"].to_numpy() < 0
+        )
         for flow_id, g in pkt_df.groupby("flow_id", sort=False)
     }
-    return pd.DataFrame.from_dict(features, orient="index", columns=[f"f{i}" for i in range(N_FEATURES)])
+    return pd.DataFrame.from_dict(
+        features, orient="index", columns=[f"f{i}" for i in range(N_FEATURES)]
+    )
 
 
 def _trace_groups(t: np.ndarray, trace: np.ndarray) -> list[np.ndarray]:
@@ -113,7 +142,9 @@ def _trace_groups(t: np.ndarray, trace: np.ndarray) -> list[np.ndarray]:
     return np.split(order, bounds)
 
 
-def window_mean(q: np.ndarray, t: np.ndarray, trace: np.ndarray, half_width: float) -> np.ndarray:
+def window_mean(
+    q: np.ndarray, t: np.ndarray, trace: np.ndarray, half_width: float
+) -> np.ndarray:
     """Mean of q over flows in the same trace starting within +-half_width seconds (the flow included)."""
     out = np.empty(len(q))
     for idx in _trace_groups(t, trace):
@@ -124,7 +155,9 @@ def window_mean(q: np.ndarray, t: np.ndarray, trace: np.ndarray, half_width: flo
     return out
 
 
-def segment(q: np.ndarray, t: np.ndarray, lam: float, n_min: int = 10, tau_min: float = 20.0) -> np.ndarray:
+def segment(
+    q: np.ndarray, t: np.ndarray, lam: float, n_min: int = 10, tau_min: float = 20.0
+) -> np.ndarray:
     """Segment id (0, 1, ... in time order) for each flow of one trace, by the paper's Eq. 1.
 
     Minimises sum over segments of |Q_c| * Var(Q_c), plus lam per segment, where every segment
@@ -141,10 +174,14 @@ def segment(q: np.ndarray, t: np.ndarray, lam: float, n_min: int = 10, tau_min: 
         i = i[t[j - 1] - t[i] >= tau_min]
         if len(i) == 0:
             continue
-        cost = best[i] + (c2[j] - c2[i]) - (c1[j] - c1[i]) ** 2 / (j - i) + lam  # |Q| * Var(Q) of q[i:j]
+        cost = (
+            best[i] + (c2[j] - c2[i]) - (c1[j] - c1[i]) ** 2 / (j - i) + lam
+        )  # |Q| * Var(Q) of q[i:j]
         k = np.argmin(cost)
         best[j], prev[j] = cost[k], i[k]
-    if not np.isfinite(best[n]):  # trace too short to satisfy the constraints: one segment
+    if not np.isfinite(
+        best[n]
+    ):  # trace too short to satisfy the constraints: one segment
         return np.zeros(n, dtype=int)
     starts, j = [], n
     while j > 0:
@@ -154,13 +191,19 @@ def segment(q: np.ndarray, t: np.ndarray, lam: float, n_min: int = 10, tau_min: 
     # ponytail: O(n^2) per trace; fine for thousands of flows, switch to PELT if traces get much longer
 
 
-def segment_similarity(q: np.ndarray, pattern: np.ndarray, seg: np.ndarray, q_min: float = 0.5) -> np.ndarray:
+def segment_similarity(
+    q: np.ndarray, pattern: np.ndarray, seg: np.ndarray, q_min: float = 0.5
+) -> np.ndarray:
     """Structural similarity (the paper's Eq. 2) of each flow's segment.
 
     Closed form of the integral: for every app pattern present in a segment take the highest q
     among the segment's flows of that pattern (m_p); S = sum(max(m_p - q_min, 0)) / (#{m_p > 0} * (1 - q_min)).
     """
-    m = pd.DataFrame({"seg": seg, "pattern": pattern, "q": q}).groupby(["seg", "pattern"])["q"].max()
+    m = (
+        pd.DataFrame({"seg": seg, "pattern": pattern, "q": q})
+        .groupby(["seg", "pattern"])["q"]
+        .max()
+    )
     num = (m - q_min).clip(lower=0).groupby(level="seg").sum()
     n_matched = (m > 0).groupby(level="seg").sum()
     s = (num / (n_matched * (1 - q_min))).where(n_matched > 0, 0.0)
@@ -174,10 +217,22 @@ class FOAP:
     report (placeholder). ``window`` is the paper's T: neighbours lie within +-window/2 seconds.
     """
 
-    def __init__(self, n_min=10, tau_min=20.0, lam=1.0, delta=0.5, s_min=0.1, s_max=0.25,
-                 window=20.0, q_min=0.5, random_state=42):
+    def __init__(
+        self,
+        n_min=10,
+        tau_min=20.0,
+        lam=1.0,
+        delta=0.5,
+        s_min=0.1,
+        s_max=0.25,
+        window=20.0,
+        q_min=0.5,
+        threshold=0.5,
+        random_state=42,
+    ):
         self.n_min, self.tau_min, self.lam, self.delta = n_min, tau_min, lam, delta
         self.s_min, self.s_max, self.window, self.q_min = s_min, s_max, window, q_min
+        self.threshold = threshold
         self.random_state = random_state
 
     def _segment_ids(self, q, t, trace):
@@ -190,18 +245,29 @@ class FOAP:
 
     def _similarity(self, model, F, q, t, trace):
         pattern = model["knn"].predict(model["embed"].transform(F))
-        return segment_similarity(q, pattern, self._segment_ids(q, t, trace), self.q_min)
+        return segment_similarity(
+            q, pattern, self._segment_ids(q, t, trace), self.q_min
+        )
 
     def fit(self, F, y, t, trace):
         """F: flow features, y: app label, t: flow start time (s), trace: trace id the flow belongs to."""
-        F, y, t, trace = np.asarray(F, float), np.asarray(y), np.asarray(t, float), np.asarray(trace)
+        F, y, t, trace = (
+            np.asarray(F, float),
+            np.asarray(y),
+            np.asarray(t, float),
+            np.asarray(trace),
+        )
         rng = np.random.default_rng(self.random_state)
         self.apps_ = np.unique(y)
         self.models_ = {}
         for app in self.apps_:
             is_app = y == app
-            rf = RandomForestClassifier(oob_score=True, class_weight="balanced",
-                                        random_state=self.random_state, n_jobs=-1).fit(F, is_app)
+            rf = RandomForestClassifier(
+                oob_score=True,
+                class_weight="balanced",
+                random_state=self.random_state,
+                n_jobs=-1,
+            ).fit(F, is_app)
             # Out-of-bag q decouples the high-level model from the forest (the paper uses bootstrap resampling)
             q = np.nan_to_num(rf.oob_decision_function_[:, 1])
             q_bar = window_mean(q, t, trace, self.window / 2)
@@ -211,18 +277,32 @@ class FOAP:
             F_app = F[is_app]
             if len(F_app) > MAX_CLUSTER_FLOWS:
                 F_app = F_app[rng.choice(len(F_app), MAX_CLUSTER_FLOWS, replace=False)]
-            embed = make_pipeline(StandardScaler(), PCA(n_components=min(10, len(F_app)))).fit(F_app)
+            embed = make_pipeline(
+                StandardScaler(), PCA(n_components=min(10, len(F_app)))
+            ).fit(F_app)
             Z = embed.transform(F_app)
             cut = self.delta * np.median(pdist(Z)) if len(Z) > 1 else 0.0
-            pattern = (AgglomerativeClustering(n_clusters=None, distance_threshold=cut,
-                                               linkage="average").fit_predict(Z)
-                       if cut > 0 else np.zeros(len(Z), dtype=int))
+            pattern = (
+                AgglomerativeClustering(
+                    n_clusters=None, distance_threshold=cut, linkage="average"
+                ).fit_predict(Z)
+                if cut > 0
+                else np.zeros(len(Z), dtype=int)
+            )
             knn = KNeighborsClassifier(n_neighbors=min(5, len(Z))).fit(Z, pattern)
 
-            model = {"rf": rf, "lr": lr, "embed": embed, "knn": knn, "n_patterns": int(pattern.max()) + 1}
+            model = {
+                "rf": rf,
+                "lr": lr,
+                "embed": embed,
+                "knn": knn,
+                "n_patterns": int(pattern.max()) + 1,
+            }
             # App-specific threshold: keep 95% of the app's training flows, bounded by [s_min, s_max]
             s = self._similarity(model, F, q, t, trace)
-            model["threshold"] = float(np.clip(np.percentile(s[is_app], 5), self.s_min, self.s_max))
+            model["threshold"] = float(
+                np.clip(np.percentile(s[is_app], 5), self.s_min, self.s_max)
+            )
             self.models_[app] = model
         return self
 
@@ -236,13 +316,25 @@ class FOAP:
         for k, app in enumerate(self.apps_):
             model = self.models_[app]
             q = model["rf"].predict_proba(F)[:, 1]
-            score = model["lr"].predict_proba(np.c_[q, window_mean(q, t, trace, self.window / 2)])[:, 1]
+            score = model["lr"].predict_proba(
+                np.c_[q, window_mean(q, t, trace, self.window / 2)]
+            )[:, 1]
             if filtering:
-                score[self._similarity(model, F, q, t, trace) < model["threshold"]] = 0.0
+                score[self._similarity(model, F, q, t, trace) < model["threshold"]] = (
+                    0.0
+                )
             scores[:, k] = score
         return scores
 
-    def predict(self, F, t, trace, filtering=True, threshold=0.5):
-        """Most likely app per flow, or -1 ("unknown") if no app's model scores it above threshold."""
+    def predict(self, F, t, trace, filtering=True, threshold=None):
+        """Most likely app per flow, or -1 ("unknown") if no app's model scores it above ``threshold``.
+
+        ``threshold`` defaults to ``self.threshold`` (set at construction), so the
+        rejection threshold can be tuned as a model hyperparameter.
+        """
+        if threshold is None:
+            threshold = self.threshold
         scores = self.predict_scores(F, t, trace, filtering)
-        return np.where(scores.max(axis=1) > threshold, self.apps_[scores.argmax(axis=1)], -1)
+        return np.where(
+            scores.max(axis=1) > threshold, self.apps_[scores.argmax(axis=1)], -1
+        )
